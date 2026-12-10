@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
+import pandas as pd
 from PIL import Image
 
 from rugby_platform.analytics import (
@@ -22,6 +23,7 @@ from rugby_platform.analytics import (
     first_since_records,
     honours_and_combos,
     load_warehouse_frames,
+    ovr_tier,
     percentile_series,
     player_directory,
     project_npc_to_super_rugby,
@@ -30,6 +32,7 @@ from rugby_platform.analytics import (
     scout_summary,
     target_vector,
 )
+from rugby_platform.analytics.role_profiles import ROLE_SHAPE_FEATURES, _classify_tags
 from rugby_platform.config import ARCHETYPES, HOOKER_ONLY_STATS, SIMILARITY_CORE_FEATURES
 
 
@@ -57,17 +60,29 @@ def test_ones_to_watch_xv_engine(synthetic_warehouse: dict[str, Path]) -> None:
     assert board["top_performers"]
     assert board["ones_to_watch"]
     assert all(p.get("otw_reason") for p in board["ones_to_watch"])
+    assert 55.0 <= board["top_performers"][0]["sports_ovr"] <= 99.0
+    assert 0.0 <= board["top_performers"][0]["all_time_pos_pct"] <= 100.0
 
     sample = board["ones_to_watch"][0]
+    assert 55.0 <= sample["sports_ovr"] <= 99.0
     row = df[df["row_id"] == sample["row_id"]].iloc[0]
     dossier = scout_summary(df, feat_df, role_df, row, min_mins=min_mins)
     narrative = build_scout_narrative(row, dossier, sample)
     assert len(narrative.split(".")) >= 3
+    assert "OVR " in narrative
+    assert "Per-80" in narrative
     assert "\u2014" not in narrative
+
+    freak_narrative = build_scout_narrative(row, dict(dossier, freak_tag="Statistical Freak"))
+    assert "Statistical Freak" in freak_narrative
+    assert "Analytical Freak" not in freak_narrative
+    assert "\u2014" not in freak_narrative
 
 
 def test_ratings_archetypes_roles_and_similarity_properties(synthetic_warehouse: dict[str, Path]) -> None:
     frames = load_warehouse_frames(synthetic_warehouse["db_path"])
+    assert {"sports_ovr", "all_time_pos_pct"}.issubset(frames["mat_ratings"].columns)
+    assert {"plays_like_label", "player_type_tag", "freak_tag"}.issubset(frames["mat_roles"].columns)
     df = frames["df"]
     min_mins = 200
 
@@ -78,7 +93,9 @@ def test_ratings_archetypes_roles_and_similarity_properties(synthetic_warehouse:
     df = df.join(ratings)
     assert df["impact_rating"].notna().sum() > 100
     assert df["impact_rating"].dropna().between(0, 99).all()
+    assert df["sports_ovr"].dropna().between(55, 99).all()
     assert df["rating_pct"].dropna().between(0, 100).all()
+    assert df["all_time_pos_pct"].dropna().between(0, 100).all()
 
     # Property: constant shift on a stat leaves era-adjusted z/percentile identical
     df_shifted = df.copy()
@@ -98,9 +115,12 @@ def test_ratings_archetypes_roles_and_similarity_properties(synthetic_warehouse:
 
     role_df = build_role_profiles(df, min_mins=min_mins)
     assert len(role_df) == len(df)
-    assert role_df["plays_like_label"].str.contains("Plays like").all()
+    non_empty_labels = role_df.loc[role_df["plays_like_label"] != "", "plays_like_label"]
+    assert not non_empty_labels.empty
+    assert non_empty_labels.str.contains("Plays like").all()
     assert {"player_type_tag", "freak_tag"}.issubset(role_df.columns)
-    assert (role_df.loc[df["minutes_played_total"] >= min_mins, "player_type_tag"].str.len() > 0).all()
+    assert "Analytical Freak" not in set(role_df["freak_tag"])
+    assert (role_df.loc[df["minutes_played_total"] >= min_mins, "player_type_tag"].str.len() > 0).any()
 
     # Gold biometric consistency: height_cm_raw / weight_kg_raw / biometrics_reconciled + zero >=5cm player height jumps
     assert {"height_cm_raw", "weight_kg_raw", "biometrics_reconciled"}.issubset(df.columns)
@@ -171,3 +191,66 @@ def test_stakeholder_insights_translation_and_png_cards(synthetic_warehouse: dic
     assert not trans_df.empty
     proj = project_npc_to_super_rugby(df, trans_df, npc_row, min_mins=min_mins)
     assert not proj.empty
+
+
+def test_ovr_tier_statistical_freak_and_centered_tags() -> None:
+    assert ovr_tier(92.0) == ("Elite", "#1B4332")
+    assert ovr_tier(86.0) == ("Excellent", "#2B4C6F")
+    assert ovr_tier(80.0) == ("Standout", "#4A6B5D")
+    assert ovr_tier(74.0) == ("Solid", "#161618")
+    assert ovr_tier(68.0) == ("Developing", "#991B1B")
+
+    base = {
+        "pos_group": "Loose Forward", "rating_group": "Loose Forward", "minutes_played_total": 450,
+        "impact_rating": 65.0, "rating_per80": 68.0,
+        "area_Scoring": 60.0, "area_Carrying": 60.0, "area_Distribution": 60.0,
+        "area_Defence": 60.0, "area_Breakdown": 60.0, "area_Set Piece": 60.0, "area_Discipline": 60.0,
+    }
+    assert _classify_tags(pd.Series(base), min_mins=300) == ("", "")
+
+    tilted = dict(base, area_Breakdown=92.0, area_Carrying=50.0, area_Scoring=50.0)
+    tag, freak = _classify_tags(pd.Series(tilted), min_mins=300)
+    assert tag == "Breakdown Menace"
+    assert freak == ""
+
+    assert _classify_tags(pd.Series(dict(base, rating_per80=82.5)), min_mins=300)[1] == "Statistical Freak"
+    assert _classify_tags(pd.Series(dict(base, impact_rating=86.5)), min_mins=300)[1] == "Statistical Freak"
+    combo_freak = dict(base, rating_per80=76.5, area_Carrying=86.0, area_Breakdown=88.0, area_Defence=85.5)
+    assert _classify_tags(pd.Series(combo_freak), min_mins=300)[1] == "Statistical Freak"
+    assert _classify_tags(pd.Series(dict(base, minutes_played_total=200, rating_per80=88.0)), min_mins=300)[1] == ""
+
+    ob = dict(base, pos_group="Outside Back", rating_group="Outside Back", area_Scoring=90.0, area_Carrying=88.0, area_Kicking=40.0, area_Distribution=45.0, area_Defence=45.0, area_Breakdown=45.0, area_Discipline=45.0)
+    assert _classify_tags(pd.Series(ob), min_mins=300)[0] == "Lethal Finisher"
+
+
+def test_centered_role_inference_hooker_vs_prop_and_suppression() -> None:
+    rows = []
+    profiles = {
+        "Prop": {"carries_p80": 7.0, "metres_p80": 25.0, "tackles_p80": 14.0, "lineouts_won_p80": 0.0, "lineout_actions_p80": 0.0},
+        "Hooker": {"carries_p80": 7.2, "metres_p80": 28.0, "tackles_p80": 13.5, "lineouts_won_p80": 12.0, "lineout_actions_p80": 0.2},
+        "Halfback": {"passes_p80": 75.0, "kicks_from_hand_p80": 8.0, "carries_p80": 4.0, "tackles_p80": 8.0},
+        "First Five": {"passes_p80": 25.0, "kicks_from_hand_p80": 12.0, "goal_points_p80": 9.0, "metres_p80": 45.0},
+        "Wing": {"metres_p80": 75.0, "clean_breaks_p80": 2.0, "defenders_beaten_p80": 4.5, "tackles_p80": 5.0},
+    }
+    for role, vals in profiles.items():
+        for i in range(4):
+            r = {col: 0.0 for col in ROLE_SHAPE_FEATURES}
+            r.update(vals)
+            r["carries_p80"] += i * 0.2
+            r.update({
+                "competition": "Super Rugby", "year": 2026, "pos_group": role, "minutes_played_total": 500,
+                "height_cm": 185.0, "weight_kg": 100.0, "impact_rating": 65.0, "rating_per80": 65.0,
+            })
+            rows.append(r)
+    base_df = pd.DataFrame(rows)
+    flat_hooker = {col: float(base_df[col].mean()) for col in ROLE_SHAPE_FEATURES}
+    flat_hooker.update({
+        "competition": "Super Rugby", "year": 2026, "pos_group": "Hooker", "minutes_played_total": 500,
+        "height_cm": 185.0, "weight_kg": 100.0, "impact_rating": 65.0, "rating_per80": 65.0,
+    })
+    df = pd.concat([base_df, pd.DataFrame([flat_hooker])], ignore_index=True)
+    out = build_role_profiles(df, min_mins=300)
+    assert (out.iloc[4:8]["inferred_primary"] == "Hooker").all()
+    assert (out.iloc[0:4]["inferred_primary"] == "Prop").all()
+    assert out.iloc[-1]["inferred_primary_pct"] < 35.0
+    assert out.iloc[-1]["plays_like_label"] == ""

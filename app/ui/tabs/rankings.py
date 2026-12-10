@@ -93,6 +93,12 @@ def tab_rankings(df: pd.DataFrame, team_seasons: pd.DataFrame, min_mins: int) ->
     if rated.empty:
         st.info(f"No players at this position reached {min_mins} minutes that season.")
         return
+    ovr_vals = (
+        rated["sports_ovr"]
+        if "sports_ovr" in rated.columns
+        else (74.0 + 8.0 * (rated["impact_rating"] - 50.0) / 15.0).clip(55.0, 99.0)
+    )
+    at_vals = rated["all_time_pos_pct"].round(0) if "all_time_pos_pct" in rated.columns else np.nan
     view = pd.DataFrame({
         "Rank": range(1, len(rated) + 1),
         "Player": rated["player_name"],
@@ -100,15 +106,19 @@ def tab_rankings(df: pd.DataFrame, team_seasons: pd.DataFrame, min_mins: int) ->
         "Position": rated["rating_group"],
         "Games": rated["total_games"].astype(int),
         "Mins": rated["minutes_played_total"].astype(int),
-        "Impact Rating": rated["impact_rating"].round(1),
+        "Sports OVR": ovr_vals.round(0),
+        "Impact Index": rated["impact_rating"].round(1),
         "Role %ile": rated["rating_pct"].round(0),
+        "All-Time %ile": at_vals,
         "Per 80": rated["rating_per80"].round(1),
         "Season Total": rated["rating_total"].round(1),
         "Team Value %": rated["team_value_share"].round(1),
     })
     config = {
         "Rank": rank_col("Rank"),
-        "Impact Rating": pct_col("Impact Rating"),
+        "Sports OVR": st.column_config.NumberColumn("Sports OVR", format="%.0f"),
+        "Impact Index": pct_col("Impact Index"),
+        "All-Time %ile": st.column_config.NumberColumn("All-Time %ile", format="%.0f"),
         "Per 80": pct_col("Per 80"),
         "Season Total": pct_col("Season Total"),
         "Team Value %": pct_col("Team Value %"),

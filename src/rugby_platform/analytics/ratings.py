@@ -27,12 +27,32 @@ RATING_TIERS = [
     (0, "Below Average", "#c0533f"),
 ]
 
+OVR_TIERS = [
+    (90, "Elite", "#1B4332"),
+    (85, "Excellent", "#2B4C6F"),
+    (79, "Standout", "#4A6B5D"),
+    (71, "Solid", "#161618"),
+    (0, "Developing", "#991B1B"),
+]
+
 
 def rating_tier(value: float) -> tuple[str, str]:
+    if pd.isna(value):
+        return RATING_TIERS[-1][1], RATING_TIERS[-1][2]
     for floor, label, colour in RATING_TIERS:
         if value >= floor:
             return label, colour
     return RATING_TIERS[-1][1], RATING_TIERS[-1][2]
+
+
+def ovr_tier(sports_ovr: float) -> tuple[str, str]:
+    """Map a 55-99 Sports OVR rating to its unified Silver Fern Almanac tier label and hex colour."""
+    if pd.isna(sports_ovr):
+        return OVR_TIERS[-1][1], OVR_TIERS[-1][2]
+    for floor, label, colour in OVR_TIERS:
+        if sports_ovr >= floor:
+            return label, colour
+    return OVR_TIERS[-1][1], OVR_TIERS[-1][2]
 
 
 def rating_group(row_position: str, pos_group: str) -> str:
@@ -135,6 +155,7 @@ def build_ratings(df: pd.DataFrame, min_mins: int) -> pd.DataFrame:
         volume = _standardise(_blend_areas(total_areas, group), ref)
         blend = _standardise(RATING_PER80_SHARE * rate + (1 - RATING_PER80_SHARE) * volume, ref)
         impact = np.clip(50 + RATING_SCALE * blend, 0, 99)
+        sports_ovr = np.clip(74 + 8 * blend, 55, 99)
         ref_imp = np.sort(impact[ref & ~np.isnan(impact)])
         rating_pct = (
             (np.searchsorted(ref_imp, impact, "left") + np.searchsorted(ref_imp, impact, "right")) / 2 / len(ref_imp) * 100
@@ -143,6 +164,7 @@ def build_ratings(df: pd.DataFrame, min_mins: int) -> pd.DataFrame:
         )
         out = pd.DataFrame({
             "impact_rating": impact,
+            "sports_ovr": sports_ovr,
             "rating_pct": rating_pct,
             "rating_per80": np.clip(50 + RATING_SCALE * rate, 0, 99),
             "rating_total": np.clip(50 + RATING_SCALE * volume, 0, 99),
@@ -159,6 +181,17 @@ def build_ratings(df: pd.DataFrame, min_mins: int) -> pd.DataFrame:
             )
         frames.append(out)
     ratings = pd.concat(frames).reindex(df.index)
+    all_time_pct = pd.Series(np.nan, index=df.index, dtype=float)
+    for _, grp_idx in ratings.groupby([df["competition"], ratings["rating_group"]], dropna=True).groups.items():
+        sub = ratings.loc[grp_idx]
+        qual_imp = sub.loc[sub["rating_qualified"].fillna(False) & sub["impact_rating"].notna(), "impact_rating"]
+        if qual_imp.empty:
+            continue
+        ref_all = np.sort(qual_imp.to_numpy(dtype=float))
+        vals = sub["impact_rating"].to_numpy(dtype=float)
+        pct = (np.searchsorted(ref_all, vals, "left") + np.searchsorted(ref_all, vals, "right")) / 2 / len(ref_all) * 100
+        all_time_pct.loc[grp_idx] = np.where(np.isnan(vals), np.nan, pct)
+    ratings["all_time_pos_pct"] = all_time_pct
     value = (ratings["impact_rating"] - REPLACEMENT_RATING).clip(lower=0) * df["minutes_played_total"] / 80
     main_team = df["team_name"].str.split(" / ").str[0]
     team_total = value.groupby([df["competition"], df["year"], main_team]).transform("sum")

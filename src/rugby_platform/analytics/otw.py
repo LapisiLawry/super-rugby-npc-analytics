@@ -1,10 +1,11 @@
-"""Ones To Watch XV positional filtering, prospect scoring, and data-grounded scout narratives."""
+"""Ones To Watch XV positional filtering and prospect scoring."""
 
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
+from rugby_platform.analytics.otw_narrative import build_scout_narrative
 from rugby_platform.analytics.similarity import find_similar, target_vector
 from rugby_platform.config import POSITION_AREA_WEIGHTS, SIMILARITY_CORE_FEATURES
 
@@ -27,15 +28,13 @@ XV_POSITIONS: dict[int, dict[str, str]] = {
 }
 
 UNDERLYING_TRAITS = [
-    ("carries_p80", "carries"),
-    ("defenders_beaten_p80", "defenders beaten"),
-    ("clean_breaks_p80", "clean breaks"),
-    ("try_assist_p80", "try assists"),
-    ("passes_p80", "passes"),
-    ("tackles_p80", "tackles"),
-    ("turnovers_won_p80", "turnovers won"),
-    ("lineout_catches_p80", "lineout catches"),
+    ("carries_p80", "carries"), ("defenders_beaten_p80", "defenders beaten"),
+    ("clean_breaks_p80", "clean breaks"), ("try_assist_p80", "try assists"),
+    ("passes_p80", "passes"), ("tackles_p80", "tackles"),
+    ("turnovers_won_p80", "turnovers won"), ("lineout_catches_p80", "lineout catches"),
 ]
+
+__all__ = ["XV_POSITIONS", "UNDERLYING_TRAITS", "build_otw_board", "build_scout_narrative", "filter_jersey_pool"]
 
 
 def filter_jersey_pool(
@@ -56,30 +55,16 @@ def filter_jersey_pool(
 
     bias = meta.get("arch_bias")
     if bias and len(pool) >= 8:
+        bd = pool.get("area_Breakdown", pd.Series(50, index=pool.index)).fillna(50)
+        ca = pool.get("area_Carrying", pd.Series(50, index=pool.index)).fillna(50)
+        mask = bd >= ca if bias == "openside" else ca > bd
         if arch is not None and not arch.empty and "primary" in arch.columns:
             prim = arch["primary"].reindex(pool.index).fillna("")
-            if bias == "openside":
-                mask = prim.str.contains("Openside|Breakdown|Tackle", case=False, regex=True) | (
-                    pool.get("area_Breakdown", pd.Series(50, index=pool.index)).fillna(50)
-                    >= pool.get("area_Carrying", pd.Series(50, index=pool.index)).fillna(50)
-                )
-            else:
-                mask = prim.str.contains("Blindside|Enforcer|Carrier|Workhorse|hybrid", case=False, regex=True) | (
-                    pool.get("area_Carrying", pd.Series(50, index=pool.index)).fillna(50)
-                    > pool.get("area_Breakdown", pd.Series(50, index=pool.index)).fillna(50)
-                )
-            sub = pool[mask]
-            if len(sub) >= 5:
-                pool = sub
-        elif "area_Breakdown" in pool.columns and "area_Carrying" in pool.columns:
-            mask = (
-                pool["area_Breakdown"].fillna(50) >= pool["area_Carrying"].fillna(50)
-                if bias == "openside"
-                else pool["area_Carrying"].fillna(50) > pool["area_Breakdown"].fillna(50)
-            )
-            sub = pool[mask]
-            if len(sub) >= 5:
-                pool = sub
+            pat = "Openside|Breakdown|Tackle" if bias == "openside" else "Blindside|Enforcer|Carrier|Workhorse|hybrid"
+            mask = prim.str.contains(pat, case=False, regex=True) | mask
+        sub = pool[mask]
+        if len(sub) >= 5:
+            pool = sub
 
     return pool, note.strip()
 
@@ -88,29 +73,36 @@ def _prior_p80_lookup(df: pd.DataFrame, year: int) -> dict[tuple[str, str], floa
     prev = df[(df["year"] == year - 1) & (df["minutes_played_total"] >= 120)]
     if prev.empty or "rating_per80" not in prev.columns:
         return {}
-    return {
-        (r["player_id"], r["competition"]): float(r["rating_per80"])
-        for _, r in prev.dropna(subset=["rating_per80"]).iterrows()
-    }
+    return {(r["player_id"], r["competition"]): float(r["rating_per80"]) for _, r in prev.dropna(subset=["rating_per80"]).iterrows()}
 
 
 def _row_view(r: pd.Series, role_df: pd.DataFrame, extra: dict | None = None) -> dict:
-    rinfo = role_df.loc[r.name] if r.name in role_df.index else {}
+    in_roles = r.name in role_df.index
+    rinfo = role_df.loc[r.name] if in_roles else {}
+
+    def _rstr(col: str, fallback: str) -> str:
+        if not in_roles:
+            return fallback
+        val = rinfo.get(col, "")
+        return "" if pd.isna(val) else str(val)
+
+    imp = float(r["impact_rating"]) if pd.notna(r.get("impact_rating")) else 50.0
+    ovr = float(r["sports_ovr"]) if pd.notna(r.get("sports_ovr")) else float(np.clip(74.0 + 8.0 * (imp - 50.0) / 15.0, 55.0, 99.0))
+    rpct = float(r["rating_pct"]) if pd.notna(r.get("rating_pct")) else 50.0
+    at_pct = float(r["all_time_pos_pct"]) if pd.notna(r.get("all_time_pos_pct")) else rpct
     out = {
-        "row_id": r["row_id"],
-        "player_id": r["player_id"],
-        "player_name": r["player_name"],
-        "team_name": r["team_name"],
-        "competition": r["competition"],
-        "year": int(r["year"]),
+        "row_id": r["row_id"], "player_id": r["player_id"], "player_name": r["player_name"],
+        "team_name": r["team_name"], "competition": r["competition"], "year": int(r["year"]),
         "age": float(r["age"]) if pd.notna(r.get("age")) else None,
         "minutes": int(r["minutes_played_total"]),
-        "impact_rating": round(float(r["impact_rating"]), 1) if pd.notna(r.get("impact_rating")) else 50.0,
+        "impact_rating": round(imp, 1),
+        "sports_ovr": round(ovr, 1),
         "rating_per80": round(float(r["rating_per80"]), 1) if pd.notna(r.get("rating_per80")) else 50.0,
-        "rating_pct": round(float(r["rating_pct"]), 0) if pd.notna(r.get("rating_pct")) else 50.0,
-        "player_type_tag": rinfo.get("player_type_tag", f"All-Round {r['pos_group']}"),
-        "freak_tag": rinfo.get("freak_tag", ""),
-        "plays_like": rinfo.get("plays_like_label", f"Plays like {r['pos_group']}"),
+        "rating_pct": round(rpct, 0),
+        "all_time_pos_pct": round(at_pct, 0),
+        "player_type_tag": _rstr("player_type_tag", f"All-Round {r['pos_group']}"),
+        "freak_tag": _rstr("freak_tag", ""),
+        "plays_like": _rstr("plays_like_label", f"Plays like {r['pos_group']}"),
     }
     if extra:
         out.update(extra)
@@ -118,15 +110,8 @@ def _row_view(r: pd.Series, role_df: pd.DataFrame, extra: dict | None = None) ->
 
 
 def build_otw_board(
-    df: pd.DataFrame,
-    feat_df: pd.DataFrame,
-    role_df: pd.DataFrame,
-    arch: pd.DataFrame | None,
-    competition: str,
-    year: int,
-    jersey: int,
-    min_mins: int = 300,
-    top_n: int = 7,
+    df: pd.DataFrame, feat_df: pd.DataFrame, role_df: pd.DataFrame, arch: pd.DataFrame | None,
+    competition: str, year: int, jersey: int, min_mins: int = 300, top_n: int = 7,
 ) -> dict:
     """Build Top Performers and Ones To Watch lists for a competition, season, and jersey (1-15)."""
     season_df = df[df["year"] == year] if competition == "Both" else df[(df["year"] == year) & (df["competition"] == competition)]
@@ -134,9 +119,7 @@ def build_otw_board(
     career_mins = df.groupby("player_id")["minutes_played_total"].sum().to_dict()
     prior_p80 = _prior_p80_lookup(df, year)
 
-    qual = pool[(pool["minutes_played_total"] >= min_mins) & pool["impact_rating"].notna()].sort_values(
-        "impact_rating", ascending=False
-    )
+    qual = pool[(pool["minutes_played_total"] >= min_mins) & pool["impact_rating"].notna()].sort_values("impact_rating", ascending=False)
     top_rows = qual.head(top_n)
     top_ids = set(top_rows["player_id"])
     top_list = [_row_view(r, role_df, {"rank": idx + 1}) for idx, (_, r) in enumerate(top_rows.iterrows())]
@@ -145,7 +128,6 @@ def build_otw_board(
     if cand_pool.empty:
         cand_pool = pool[(pool["minutes_played_total"] >= 80) & (~pool["player_id"].isin(top_ids))].copy()
 
-    # Pool trait percentiles (for underlying talent signal even on low-minute players)
     trait_pcts: dict[str, pd.Series] = {}
     ref_pool = pool[pool["minutes_played_total"] >= min(min_mins, 160)]
     for col, _ in UNDERLYING_TRAITS:
@@ -153,11 +135,7 @@ def build_otw_board(
             vals = ref_pool[col].dropna()
             trait_pcts[col] = pool[col].map(lambda v: float((vals <= v).mean() * 100.0) if pd.notna(v) else np.nan)
 
-    sr_star_ids = set(
-        df[(df["competition"] == "Super Rugby") & (df["minutes_played_total"] >= 300) & (df.get("impact_rating", pd.Series(0)) >= 70)][
-            "row_id"
-        ]
-    )
+    sr_star_ids = set(df[(df["competition"] == "Super Rugby") & (df["minutes_played_total"] >= 300) & (df.get("impact_rating", pd.Series(0)) >= 70)]["row_id"])
 
     scored = []
     for _, r in cand_pool.iterrows():
@@ -169,7 +147,6 @@ def build_otw_board(
         prev = prior_p80.get((r["player_id"], r["competition"]))
         yoy_p80 = (p80 - prev) if prev is not None else 0.0
 
-        # Veteran guard: exclude established veterans unless showing a major U26 breakout
         is_breakout = yoy_p80 >= 12.0 and c_mins < 2200 and age <= 25.5
         if (age > 25.0 or c_mins >= 2500) and not is_breakout:
             continue
@@ -179,15 +156,12 @@ def build_otw_board(
         growth_sig = max(0.0, yoy_p80 * 1.2) + (max(0.0, yoy_m / 25.0) if p80 >= 52 else 0.0)
 
         weights = POSITION_AREA_WEIGHTS.get(str(r.get("rating_group") or r["pos_group"]), {})
-        elite_areas = sum(
-            1 for area, w in weights.items() if w > 0 and pd.notna(r.get(f"area_{area}")) and float(r[f"area_{area}"]) >= 80.0
-        )
+        elite_areas = sum(1 for area, w in weights.items() if w > 0 and pd.notna(r.get(f"area_{area}")) and float(r[f"area_{area}"]) >= 80.0)
         standout_traits = [
             lbl for col, lbl in UNDERLYING_TRAITS
             if col in trait_pcts and pd.notna(trait_pcts[col].get(r.name, np.nan)) and float(trait_pcts[col].loc[r.name]) >= 84.0
         ]
-        trait_sig = elite_areas * 5.0 + len(standout_traits) * 3.5
-        total_score = youth_sig + spark_sig + growth_sig + trait_sig
+        total_score = youth_sig + spark_sig + growth_sig + elite_areas * 5.0 + len(standout_traits) * 3.5
 
         if mins < min_mins and p80 >= 58.0:
             reason = "Low-Min Spark"
@@ -199,10 +173,8 @@ def build_otw_board(
             reason = "Elite Underlying"
         else:
             reason = "Rising Prospect"
-
         scored.append((total_score, reason, yoy_p80, yoy_m, c_mins, standout_traits, r))
 
-    # Fallback if veteran guard filtered everyone out (keeps every jersey populated)
     if not scored and not cand_pool.empty:
         for _, r in cand_pool.head(top_n).iterrows():
             p80 = float(r["rating_per80"]) if pd.notna(r.get("rating_per80")) else 50.0
@@ -210,12 +182,9 @@ def build_otw_board(
             scored.append((p80, "Next Best in Pool", 0.0, 0.0, c_mins, [], r))
 
     scored.sort(key=lambda x: x[0], reverse=True)
-
-    # Check Super Rugby star-twin upside for top candidates
     otw_list = []
     for base_score, reason, yoy_p80, yoy_m, c_mins, traits, r in scored[: max(top_n + 4, 12)]:
-        star_twin = ""
-        bonus = 0.0
+        star_twin, bonus = "", 0.0
         try:
             vec = target_vector(df, feat_df, [r["row_id"]], SIMILARITY_CORE_FEATURES)
             matches = find_similar(
@@ -231,115 +200,17 @@ def build_otw_board(
                     reason = "Star-Twin Upside"
         except Exception:
             pass
-
         otw_list.append((
             base_score + bonus,
-            _row_view(
-                r,
-                role_df,
-                {
-                    "otw_score": round(base_score + bonus, 1),
-                    "otw_reason": reason,
-                    "yoy_p80_delta": round(yoy_p80, 1),
-                    "yoy_mins_delta": round(yoy_m, 0),
-                    "career_mins": int(c_mins),
-                    "star_twin": star_twin,
-                    "standout_traits": traits[:3],
-                },
-            ),
+            _row_view(r, role_df, {
+                "otw_score": round(base_score + bonus, 1), "otw_reason": reason,
+                "yoy_p80_delta": round(yoy_p80, 1), "yoy_mins_delta": round(yoy_m, 0),
+                "career_mins": int(c_mins), "star_twin": star_twin, "standout_traits": traits[:3],
+            }),
         ))
 
     otw_list.sort(key=lambda x: x[0], reverse=True)
     return {
-        "jersey_meta": XV_POSITIONS[jersey],
-        "pool_note": pool_note,
-        "top_performers": top_list,
-        "ones_to_watch": [item for _, item in otw_list[:top_n]],
+        "jersey_meta": XV_POSITIONS[jersey], "pool_note": pool_note,
+        "top_performers": top_list, "ones_to_watch": [item for _, item in otw_list[:top_n]],
     }
-
-
-def _ord(val: float) -> str:
-    n = int(round(val))
-    suf = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{n}{suf}"
-
-
-def build_scout_narrative(row: pd.Series, dossier: dict, otw_meta: dict | None = None) -> str:
-    """Write 3-4 human-readable scouting sentences backed purely by Gold stats and growth metrics."""
-    name = str(row["player_name"])
-    team = str(row["team_name"])
-    comp = str(row["competition"])
-    yr = int(row["year"])
-    mins = int(row["minutes_played_total"])
-    age_txt = f"{row['age']:.1f}-year-old " if pd.notna(row.get("age")) else ""
-    raw_ptype = str(dossier.get("player_type_tag") or row["pos_group"])
-    ptype = f"emerging {row['pos_group'].lower()}" if raw_ptype.startswith("Limited Sample") else raw_ptype.lower()
-    freak = str(dossier.get("freak_tag") or "")
-    imp = float(row.get("impact_rating", 50) or 50)
-    p80 = float(row.get("rating_per80", 50) or 50)
-    rpct = float(row.get("rating_pct", 50) or 50)
-
-    if otw_meta:
-        reason = otw_meta.get("otw_reason", "Rising Prospect")
-        s1 = (
-            f"A {age_txt}{ptype} for {team} ({yr} {comp}), {name} earns a Ones To Watch nod "
-            f"under '{reason}' with a {p80:.0f} per-80 rating across {mins} minutes (Ovr {imp:.0f})."
-        )
-    elif freak:
-        s1 = (
-            f"An Analytical Freak at {team} ({yr} {comp}), this {age_txt}{ptype} holds an elite "
-            f"{imp:.0f} Impact Rating ({_ord(rpct)} percentile in role) across {mins} minutes."
-        )
-    else:
-        s1 = (
-            f"Playing as a {ptype} for {team} ({yr} {comp}), {name} carries an Impact Rating of "
-            f"{imp:.0f} ({_ord(rpct)} percentile in role, {p80:.0f} per-80) over {mins} minutes."
-        )
-
-    strengths = dossier.get("strengths") or []
-    if len(strengths) >= 2:
-        a, b = strengths[0], strengths[1]
-        s2 = (
-            f"He separates himself through {a['label']} ({a['value']:.2f}/80, {_ord(a['pct'])} percentile) "
-            f"and {b['label']} ({b['value']:.2f}/80, {_ord(b['pct'])} percentile)."
-        )
-    elif len(strengths) == 1:
-        a = strengths[0]
-        s2 = f"His clearest edge is {a['label']} at {a['value']:.2f}/80 ({_ord(a['pct'])} percentile in role)."
-    else:
-        pos_areas = dossier.get("drivers", {}).get("positives") or []
-        if pos_areas:
-            top_a = ", ".join(f"{d['area']} ({_ord(d['pct'])})" for d in pos_areas[:2])
-            s2 = f"In limited sample, his strongest functional zones are {top_a}."
-        else:
-            s2 = f"His profile aligns with {dossier.get('plays_like', row['pos_group'])}."
-
-    parts3 = []
-    if otw_meta and otw_meta.get("yoy_p80_delta", 0) >= 6:
-        parts3.append(f"his per-80 rating jumped +{otw_meta['yoy_p80_delta']:.0f} points year-on-year")
-    elif pd.notna(row.get("yoy_minutes_delta")) and float(row["yoy_minutes_delta"]) >= 120:
-        parts3.append(f"his workload grew by +{int(row['yoy_minutes_delta'])} minutes year-on-year")
-
-    if otw_meta and otw_meta.get("star_twin"):
-        parts3.append(f"his statistical shape mirrors Super Rugby standout {otw_meta['star_twin']}")
-    else:
-        twins = dossier["similar_cross"] if not dossier["similar_cross"].empty else dossier["similar_same"]
-        if not twins.empty:
-            t0 = twins.iloc[0]
-            parts3.append(
-                f"his closest fluid style twin is {t0['Player']} ({int(t0['Season'])} {t0['Comp']}, "
-                f"{t0['Match Strength']} {t0['Similarity %']}%)"
-            )
-
-    s3 = ("Upside watch: " + " and ".join(parts3) + ".") if parts3 else ""
-    if s3:
-        s3 = s3[0].upper() + s3[1:]
-
-    weaknesses = dossier.get("weaknesses") or []
-    if weaknesses:
-        w0 = weaknesses[0]
-        s4 = f"Key work-on: {w0['label']} sits at {w0['value']:.1f}% ({_ord(w0['pct'])} percentile in role)."
-    else:
-        s4 = "No major rate-based defensive or ball-security leaks show up at qualifying volume."
-
-    return " ".join(part for part in (s1, s2, s3, s4) if part)

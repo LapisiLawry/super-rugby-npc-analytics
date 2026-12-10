@@ -15,7 +15,9 @@ from ui.tables import rank_col, show_chart, show_table
 from ui.theme import ALERT, HAIRLINE, INK, MUTED, NEUTRAL
 
 PROFILE_AXES = {
-    "impact_rating": "Impact Rating",
+    "sports_ovr": "Sports OVR",
+    "impact_rating": "Impact Index",
+    "all_time_pos_pct": "All-Time Position %ile",
     "rating_per80": "Rating: Per 80",
     "rating_total": "Rating: Season Total",
     "team_value_share": "Team Value Share %",
@@ -43,12 +45,14 @@ def season_position_percentile(df: pd.DataFrame, col: str, min_mins: int) -> pd.
 
 def axis_series(df: pd.DataFrame, stat: str, kind: str, min_mins: int) -> tuple[pd.Series, str]:
     if stat in PROFILE_AXES:
+        if stat == "sports_ovr" and stat not in df.columns:
+            return (74.0 + 8.0 * (df["impact_rating"] - 50.0) / 15.0).clip(55.0, 99.0), PROFILE_AXES[stat]
+        if stat not in df.columns:
+            return pd.Series(np.nan, index=df.index, dtype=float), PROFILE_AXES[stat]
         return df[stat], PROFILE_AXES[stat]
     label = STAT_LABELS.get(stat, stat)
     if stat in RATE_OR_PCT_STATS:
-        if kind == "Position percentile":
-            return season_position_percentile(df, stat, min_mins), f"{label} (position percentile)"
-        return df[stat], label
+        return (season_position_percentile(df, stat, min_mins), f"{label} (position percentile)") if kind == "Position percentile" else (df[stat], label)
     if kind == "Per 80":
         return df[f"{stat}_p80"], f"{label} per 80"
     if kind == "Season total":
@@ -161,24 +165,21 @@ def venn_view(df: pd.DataFrame, arch: pd.DataFrame, min_mins: int) -> None:
         key = tuple(n for n, s in enumerate(picks) if member.at[idx, s])
         regions.setdefault(key, []).append((sum(ranks[picks[n]][idx] for n in key) / len(key), tag(row)))
         record = {
-            "Lists": len(key), "Player": row["player_name"], "Season": int(row["year"]),
-            "Competition": row["competition"], "Team": row["team_name"], "Position": row["pos_group"],
-            "Age": row["age"], "Mins": int(row["minutes_played_total"]),
+            "Lists": len(key), "Player": row["player_name"], "Season": int(row["year"]), "Competition": row["competition"],
+            "Team": row["team_name"], "Position": row["pos_group"], "Age": row["age"], "Mins": int(row["minutes_played_total"]),
+            "_avg": np.nanmean([ranks[s][idx] for s in picks]),
         }
         for stat, col, label in zip(picks, columns, labels):
             record[label] = round(row[col], 2) if pd.notna(row[col]) else None
             record[f"{fmt(stat)} Rank"] = ranks[stat][idx]
-        record["_avg"] = np.nanmean([ranks[s][idx] for s in picks])
         rows.append(record)
     regions_sorted = {k: [name for _, name in sorted(v)] for k, v in regions.items()}
     show_chart(venn_figure(labels, regions_sorted))
-
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Players considered", f"{len(filtered):,}")
     c2.metric("In at least one list", f"{len(in_any):,}")
     c3.metric("In two lists", f"{sum(len(v) for k, v in regions_sorted.items() if len(k) == 2):,}")
     c4.metric("In all three", f"{len(regions_sorted.get((0, 1, 2), [])):,}")
-
     if rows:
         table = pd.DataFrame(rows).sort_values(["Lists", "_avg"], ascending=[False, True]).drop(columns=["_avg"])
         config = {f"{fmt(s)} Rank": rank_col(f"{fmt(s)} Rank") for s in picks}
@@ -203,17 +204,13 @@ def tab_graph(df: pd.DataFrame, arch: pd.DataFrame, directory: pd.DataFrame, min
         return
     stat_keys = list(PROFILE_AXES) + ALL_TRACKED_STATS + ["lineout_actions"]
     fmt = lambda k: PROFILE_AXES.get(k, STAT_LABELS.get(k, k))  # noqa: E731
-    preset = st.selectbox("Combo preset (Analytical Freak shortcuts)", list(COMBO_PRESETS), key="gr_preset")
-    preset_vals = COMBO_PRESETS[preset]
+    preset = st.selectbox("Combo preset (Statistical Freak shortcuts)", list(COMBO_PRESETS), key="gr_preset")
+    pv = COMBO_PRESETS[preset]
     c1, c2, c3, c4 = st.columns([1.5, 1, 1.5, 1])
-    x_def = preset_vals[0] if preset_vals else "tackles"
-    y_def = preset_vals[2] if preset_vals else "carries"
-    xk_def = VALUE_TYPES.index(preset_vals[1]) if preset_vals else 0
-    yk_def = VALUE_TYPES.index(preset_vals[3]) if preset_vals else 0
-    x_stat = c1.selectbox("X axis", stat_keys, index=stat_keys.index(x_def), format_func=fmt, key=f"gr_x_{preset}")
-    x_kind = c2.selectbox("X value", VALUE_TYPES, index=xk_def, key=f"gr_xk_{preset}", disabled=x_stat in PROFILE_AXES)
-    y_stat = c3.selectbox("Y axis", stat_keys, index=stat_keys.index(y_def), format_func=fmt, key=f"gr_y_{preset}")
-    y_kind = c4.selectbox("Y value", VALUE_TYPES, index=yk_def, key=f"gr_yk_{preset}", disabled=y_stat in PROFILE_AXES)
+    x_stat = c1.selectbox("X axis", stat_keys, index=stat_keys.index(pv[0] if pv else "tackles"), format_func=fmt, key=f"gr_x_{preset}")
+    x_kind = c2.selectbox("X value", VALUE_TYPES, index=VALUE_TYPES.index(pv[1]) if pv else 0, key=f"gr_xk_{preset}", disabled=x_stat in PROFILE_AXES)
+    y_stat = c3.selectbox("Y axis", stat_keys, index=stat_keys.index(pv[2] if pv else "carries"), format_func=fmt, key=f"gr_y_{preset}")
+    y_kind = c4.selectbox("Y value", VALUE_TYPES, index=VALUE_TYPES.index(pv[3]) if pv else 0, key=f"gr_yk_{preset}", disabled=y_stat in PROFILE_AXES)
     filtered = graph_filters(df, arch, min_mins)
 
     c1, c2, c3, c4 = st.columns([1.2, 1, 2, 1])
@@ -257,38 +254,26 @@ def tab_graph(df: pd.DataFrame, arch: pd.DataFrame, directory: pd.DataFrame, min
         slope, intercept = np.polyfit(plot["_x"], plot["_y"], 1)
         xs = np.array([plot["_x"].min(), plot["_x"].max()])
         fig.add_trace(go.Scatter(x=xs, y=slope * xs + intercept, mode="lines", name="Trend", hoverinfo="skip", line=dict(color=INK, width=2, dash="dash")))
+    multi = plot["year"].nunique() > 1
+    lbls = lambda f: f["player_name"] + (" " + f["year"].astype(str).str[2:].radd("'") if multi else "")  # noqa: E731
     if varied and label_n:
         spread = ((plot["_x"] - med_x) / plot["_x"].std()) ** 2 + ((plot["_y"] - med_y) / plot["_y"].std()) ** 2
         top = plot.loc[spread.nlargest(label_n).index]
-        multi = plot["year"].nunique() > 1
-        texts = top["player_name"] + (" " + top["year"].astype(str).str[2:].radd("'") if multi else "")
-        fig.add_trace(go.Scatter(x=top["_x"], y=top["_y"], mode="text", text=texts, textposition="top center", textfont=dict(size=11, color=MUTED), showlegend=False, hoverinfo="skip"))
+        fig.add_trace(go.Scatter(x=top["_x"], y=top["_y"], mode="text", text=lbls(top), textposition="top center", textfont=dict(size=11, color=MUTED), showlegend=False, hoverinfo="skip"))
     if marked:
-        ids = directory.loc[directory["label"].isin(marked), "player_id"]
-        spot = plot[plot["player_id"].isin(ids)]
+        spot = plot[plot["player_id"].isin(directory.loc[directory["label"].isin(marked), "player_id"])]
         if len(spot):
-            multi = plot["year"].nunique() > 1
-            texts = spot["player_name"] + (" " + spot["year"].astype(str).str[2:].radd("'") if multi else "")
-            fig.add_trace(go.Scatter(x=spot["_x"], y=spot["_y"], mode="markers+text", text=texts, textposition="top center", name="Highlighted", hoverinfo="skip",
-                                     textfont=dict(size=13, color=ALERT), marker=dict(size=15, color="rgba(0,0,0,0)", line=dict(width=2.5, color=ALERT))))
+            fig.add_trace(go.Scatter(x=spot["_x"], y=spot["_y"], mode="markers+text", text=lbls(spot), textposition="top center", name="Highlighted", hoverinfo="skip", textfont=dict(size=13, color=ALERT), marker=dict(size=15, color="rgba(0,0,0,0)", line=dict(width=2.5, color=ALERT))))
     fig.update_layout(height=640, margin=dict(l=10, r=10, t=20, b=10), xaxis_title=x_label, yaxis_title=y_label, legend=dict(title=None))
     show_chart(fig)
-
     both_high = int(((plot["_x"] >= med_x) & (plot["_y"] >= med_y)).sum())
     c1, c2, c3 = st.columns(3)
     c1.metric("Players plotted", f"{len(plot):,}")
     c2.metric("Correlation (r)", f"{r:.2f}" if varied else "n/a")
     c3.metric("Above median on both", f"{both_high:,}")
-    notes = [relationship_text(r, len(plot))] if varied else []
-    if dropped:
-        notes.append(f"{dropped} filtered players aren't shown because one of these stats wasn't recorded for their season.")
+    notes = ([relationship_text(r, len(plot))] if varied else []) + ([f"{dropped} filtered players aren't shown because one of these stats wasn't recorded for their season."] if dropped else [])
     st.caption(" ".join(notes))
-
-    table = pd.DataFrame({
-        "Player": plot["player_name"], "Season": plot["year"], "Competition": plot["competition"],
-        "Team": plot["team_name"], "Position": plot["pos_group"], "Age": plot["age"],
-        "Mins": plot["minutes_played_total"].astype(int), x_label: plot["_x"].round(2), y_label: plot["_y"].round(2),
-    })
+    table = pd.DataFrame({"Player": plot["player_name"], "Season": plot["year"], "Competition": plot["competition"], "Team": plot["team_name"], "Position": plot["pos_group"], "Age": plot["age"], "Mins": plot["minutes_played_total"].astype(int), x_label: plot["_x"].round(2), y_label: plot["_y"].round(2)})
     if x_label == y_label:
         table = table.loc[:, ~table.columns.duplicated()]
     st.download_button("Download this data as CSV", table.to_csv(index=False).encode("utf-8-sig"), "graph_data.csv", "text/csv", key="gr_csv")

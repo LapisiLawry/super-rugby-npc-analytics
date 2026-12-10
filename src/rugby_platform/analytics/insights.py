@@ -62,6 +62,8 @@ def rating_driver_breakdown(row: pd.Series) -> dict:
     p80 = float(row.get("rating_per80", np.nan))
     tot = float(row.get("rating_total", np.nan))
     imp = float(row.get("impact_rating", np.nan))
+    ovr_raw = row.get("sports_ovr", np.nan)
+    ovr = float(ovr_raw) if pd.notna(ovr_raw) else (float(np.clip(74.0 + 8.0 * (imp - 50.0) / 15.0, 55.0, 99.0)) if pd.notna(imp) else np.nan)
     mins = float(row.get("minutes_played_total", 0))
     if pd.notna(p80) and pd.notna(tot) and p80 - tot >= 8:
         vol_note = f"Per-80 level is {p80:.0f}, pulled to {imp:.0f} because 40% of rating reflects {int(mins)}m season volume ({tot:.0f})."
@@ -71,11 +73,10 @@ def rating_driver_breakdown(row: pd.Series) -> dict:
         vol_note = f"Balanced between per-80 efficiency ({p80:.0f}) and {int(mins)}m season volume ({tot:.0f})."
 
     return {
-        "impact_rating": imp,
+        "impact_rating": imp, "sports_ovr": ovr,
         "rating_pct": float(row.get("rating_pct", np.nan)),
-        "rating_per80": p80,
-        "rating_total": tot,
-        "volume_note": vol_note,
+        "all_time_pos_pct": float(row.get("all_time_pos_pct", np.nan)),
+        "rating_per80": p80, "rating_total": tot, "volume_note": vol_note,
         "positives": [d for d in drivers if d["pct"] >= 60][:3],
         "negatives": sorted([d for d in drivers if d["pct"] < 45], key=lambda d: d["pct"])[:3],
     }
@@ -96,20 +97,11 @@ def scout_summary(
     df: pd.DataFrame, feat_df: pd.DataFrame, role_df: pd.DataFrame, row: pd.Series, min_mins: int
 ) -> dict:
     """Build the 10-second Scout Dossier: Strengths, Rate-Based Weaknesses, Twins, Role & YoY."""
-    pool = df[
-        (df["competition"] == row["competition"])
-        & (df["year"] == row["year"])
-        & (df["minutes_played_total"] >= min_mins)
-        & (df["pos_group"] == row["pos_group"])
-    ]
+    season_qual = df[(df["competition"] == row["competition"]) & (df["year"] == row["year"]) & (df["minutes_played_total"] >= min_mins)]
+    pool = season_qual[season_qual["pos_group"] == row["pos_group"]]
     if len(pool) < 5:
         cname = DEFAULT_FLUID_CLUSTER.get(row["pos_group"])
-        pool = df[
-            (df["competition"] == row["competition"])
-            & (df["year"] == row["year"])
-            & (df["minutes_played_total"] >= min_mins)
-            & (df["pos_group"].isin(FLUID_CLUSTERS.get(cname, [row["pos_group"]])))
-        ]
+        pool = season_qual[season_qual["pos_group"].isin(FLUID_CLUSTERS.get(cname, [row["pos_group"]]))]
     in_pool = row["row_id"] in set(pool["row_id"])
 
     strengths = []
@@ -130,13 +122,9 @@ def scout_summary(
         pct = percentile_against(pool[col], val)
         if pd.notna(pct) and pct >= 70:
             strengths.append({
-                "stat": stat,
-                "label": STAT_LABELS.get(stat, stat),
-                "pct": round(float(pct), 1),
-                "value": float(val),
-                "rank": rank_text(pool[col], val, False, in_pool),
-                "events": int(round(events)),
-                "is_rate": stat in RATE_OR_PCT_STATS,
+                "stat": stat, "label": STAT_LABELS.get(stat, stat), "pct": round(float(pct), 1),
+                "value": float(val), "rank": rank_text(pool[col], val, False, in_pool),
+                "events": int(round(events)), "is_rate": stat in RATE_OR_PCT_STATS,
             })
     strengths.sort(key=lambda x: (-x["pct"], -x["events"]))
 
@@ -153,11 +141,8 @@ def scout_summary(
         good_pct = 100.0 - raw_pct if stat in LOWER_IS_BETTER else raw_pct
         if good_pct <= 35:
             weaknesses.append({
-                "stat": stat,
-                "label": STAT_LABELS.get(stat, stat),
-                "pct": round(float(good_pct), 1),
-                "value": float(val),
-                "rank": rank_text(pool[stat], val, stat in LOWER_IS_BETTER, in_pool),
+                "stat": stat, "label": STAT_LABELS.get(stat, stat), "pct": round(float(good_pct), 1),
+                "value": float(val), "rank": rank_text(pool[stat], val, stat in LOWER_IS_BETTER, in_pool),
             })
     weaknesses.sort(key=lambda x: x["pct"])
 
@@ -173,18 +158,23 @@ def scout_summary(
         comp=other_comp, min_mins=cand_mins, scope_mode="Fluid Cluster", body_weight=0.20, top_n=3,
     )
 
-    role_info = role_df.loc[row.name] if row.name in role_df.index else {}
+    in_roles = row.name in role_df.index
+    role_info = role_df.loc[row.name] if in_roles else {}
+
+    def _role_str(col: str, fallback: str) -> str:
+        if not in_roles:
+            return fallback
+        val = role_info.get(col, "")
+        return "" if pd.isna(val) else str(val)
+
     return {
-        "strengths": strengths[:4],
-        "weaknesses": weaknesses[:3],
-        "similar_same": sim_same,
-        "similar_cross": sim_cross,
-        "other_comp": other_comp,
-        "pool_size": len(pool),
-        "plays_like": role_info.get("plays_like_label", f"Plays like {row['pos_group']}"),
-        "frame_badge": role_info.get("frame_badge", "Balanced Frame"),
-        "player_type_tag": role_info.get("player_type_tag", f"All-Round {row['pos_group']}"),
-        "freak_tag": role_info.get("freak_tag", ""),
+        "strengths": strengths[:4], "weaknesses": weaknesses[:3],
+        "similar_same": sim_same, "similar_cross": sim_cross,
+        "other_comp": other_comp, "pool_size": len(pool),
+        "plays_like": _role_str("plays_like_label", f"Plays like {row['pos_group']}"),
+        "frame_badge": _role_str("frame_badge", "Balanced Frame") or "Balanced Frame",
+        "player_type_tag": _role_str("player_type_tag", f"All-Round {row['pos_group']}"),
+        "freak_tag": _role_str("freak_tag", ""),
         "drivers": rating_driver_breakdown(row),
     }
 
@@ -222,14 +212,11 @@ def honours_and_combos(df: pd.DataFrame, row: pd.Series, min_mins: int) -> tuple
             rank = int((vals > val).sum()) + 1
             if rank <= 3:
                 honours.append({
-                    "Scope": f"{scope_name} ({len(pool)})",
-                    "Stat": STAT_LABELS.get(stat, stat),
-                    "Rank": f"#{rank} of {len(vals)}",
-                    "Per 80": round(float(val), 2),
+                    "Scope": f"{scope_name} ({len(pool)})", "Stat": STAT_LABELS.get(stat, stat),
+                    "Rank": f"#{rank} of {len(vals)}", "Per 80": round(float(val), 2),
                     "Events": int(round(events)) if not is_rate else f"{int(round(events))} att",
                     "Confidence": _confidence_label(float(row["minutes_played_total"]), events, is_rate),
-                    "_r": rank,
-                    "_n": len(vals),
+                    "_r": rank, "_n": len(vals),
                 })
     honours_df = pd.DataFrame(honours).sort_values(["_r", "_n"], ascending=[True, False]).drop(columns=["_r", "_n"]) if honours else pd.DataFrame()
 
@@ -247,8 +234,7 @@ def honours_and_combos(df: pd.DataFrame, row: pd.Series, min_mins: int) -> tuple
             role_club = role_pool[(role_pool[c1] >= v1 * 0.95) & (role_pool[c2] >= v2 * 0.95)]
             comp_club = season[(season[c1] >= max(floor1, v1 * 0.95)) & (season[c2] >= max(floor2, v2 * 0.95))]
             combos.append({
-                "Club": club_name,
-                "Metric A": f"{STAT_LABELS.get(s1, s1)}: {v1:.2f} ({p1:.0f}th)",
+                "Club": club_name, "Metric A": f"{STAT_LABELS.get(s1, s1)}: {v1:.2f} ({p1:.0f}th)",
                 "Metric B": f"{STAT_LABELS.get(s2, s2)}: {v2:.2f} ({p2:.0f}th)",
                 "Role Rarity": f"1 of {max(1, len(role_club))} {row['pos_group']}s",
                 "Comp Rarity": f"{max(1, len(comp_club))} of {len(season)} players",

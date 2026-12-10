@@ -7,9 +7,10 @@ import html
 import numpy as np
 import pandas as pd
 
-from rugby_platform.analytics import rating_ranks, rating_tier
+from rugby_platform.analytics import rating_ranks
 from rugby_platform.config import POSITION_AREA_WEIGHTS, POSITION_PLURALS, RATING_AREAS
-from ui.tables import TOOLTIP_CSS, bar_colour, tip
+from ui.cards import ovr_tier_badge, sports_ovr_value
+from ui.tables import TOOLTIP_CSS, bar_colour, ordinal, tip
 from ui.theme import (
     ALERT,
     CANVAS,
@@ -21,7 +22,6 @@ from ui.theme import (
     MUTED,
     OCHRE,
     POUNAMU,
-    SLATE_BLUE,
     SURFACE,
     club_colour,
 )
@@ -96,13 +96,14 @@ def otw_player_card_html(
     narrative: str,
     otw_meta: dict | None = None,
 ) -> str:
-    """Compact Silver Fern Almanac player card with tags, Ovr, Strengths/Weaknesses, and Verdict."""
+    """Compact Silver Fern Almanac player card with tags, Sports OVR, Impact Index, and Verdict."""
     club = club_colour(row.get("team_name"))
     imp = float(row.get("impact_rating", 50) or 50)
-    p80 = float(row.get("rating_per80", 50) or 50)
+    p80 = float(row.get("rating_per80", 50) if pd.notna(row.get("rating_per80")) else 50)
+    tot = float(row.get("rating_total", 50) if pd.notna(row.get("rating_total")) else 50)
+    ovr = sports_ovr_value(row)
+    tier, badge_bg = ovr_tier_badge(ovr)
     pct_val = row.get("rating_pct", np.nan)
-    tier, _ = rating_tier(imp)
-    badge_bg = POUNAMU if imp >= 72 else SLATE_BLUE if imp >= 58 else INK if imp >= 44 else ALERT
     (pos_rank, pos_n), _ = rating_ranks(df, row)
     pos_plural = POSITION_PLURALS.get(row.get("rating_group") or row["pos_group"], "players")
     rank_str = (
@@ -110,6 +111,13 @@ def otw_player_card_html(
         + (f" ({pct_val:.0f}th %ile)" if pd.notna(pct_val) else "")
         if bool(row.get("rating_qualified"))
         else f"Low-Min Per-80: {p80:.0f} ({int(row['minutes_played_total'])}m)"
+    )
+    at_pct = row.get("all_time_pos_pct", np.nan)
+    at_line = (
+        f"<br><span style='color:{INK};font-weight:500'>"
+        f"{ordinal(float(at_pct))} %ile of all {html.escape(str(row['competition']))} seasons</span>"
+        if pd.notna(at_pct)
+        else ""
     )
 
     h_s = f"{row['height_cm']:.0f}cm" if pd.notna(row.get("height_cm")) else "-"
@@ -123,13 +131,17 @@ def otw_player_card_html(
 
     freak = str(dossier.get("freak_tag") or "").strip()
     ptype = str(dossier.get("player_type_tag") or "").strip()
+    plays_like = str(dossier.get("plays_like") or "").strip()
     pills = []
     if freak:
-        pills.append(f"<span class='oc-freak'>{html.escape(freak.upper())}</span>")
+        pills.append("<span class='oc-freak'>STATISTICAL FREAK</span>")
     if ptype:
         pills.append(f"<span class='oc-type'>{html.escape(ptype.upper())}</span>")
+    if plays_like:
+        pills.append(f"<span class='oc-role'>{html.escape(plays_like)}</span>")
     if otw_meta and otw_meta.get("otw_reason"):
         pills.append(f"<span class='oc-otw'>OTW · {html.escape(str(otw_meta['otw_reason']).upper())}</span>")
+    pills_html = f"<div class='oc-pills'>{''.join(pills)}</div>" if pills else ""
 
     weights = POSITION_AREA_WEIGHTS.get(row.get("rating_group") or row["pos_group"], {})
     bars = []
@@ -163,10 +175,14 @@ def otw_player_card_html(
         f".oc-pills{{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}}"
         f".oc-freak{{background:{POUNAMU};color:{CANVAS};font-family:{FONT_MONO};font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px}}"
         f".oc-type{{border:1px solid {club};color:{club};font-family:{FONT_MONO};font-size:10px;font-weight:600;padding:2px 7px;border-radius:3px}}"
+        f".oc-role{{background:{LINEN};color:{INK};font-family:{FONT_MONO};font-size:10px;font-weight:600;padding:2px 7px;border-radius:3px}}"
         f".oc-otw{{background:{OCHRE};color:{CANVAS};font-family:{FONT_MONO};font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px}}"
         f".oc-ovr{{display:flex;align-items:center;gap:14px;padding:10px 0;border-top:1px solid {HAIRLINE};border-bottom:1px solid {HAIRLINE}}}"
         f".oc-score{{font-family:{FONT_MONO};font-size:32px;font-weight:700;color:{CANVAS};padding:6px 12px;border-radius:3px;line-height:1}}"
         f".oc-meta{{font-family:{FONT_MONO};font-size:11px;color:{MUTED};line-height:1.45}}"
+        f".oc-idx{{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"
+        f"padding:7px 0;border-bottom:1px solid {HAIRLINE};font-family:{FONT_MONO};font-size:11px;color:{MUTED}}}"
+        f".oc-idx b{{color:{INK}}}"
         f".oc-bars{{padding:10px 0;border-bottom:1px solid {HAIRLINE}}}"
         f".oc-ra{{display:flex;align-items:center;gap:8px;font-size:11px;margin:3px 0}}"
         f".oc-rl{{width:94px;color:{INK}}}.oc-rt{{flex:1;height:6px;background:{LINEN};border-radius:2px;display:block}}"
@@ -182,12 +198,14 @@ def otw_player_card_html(
         f"<div class='oc-card'>"
         f"<div class='oc-kick'>{int(row['year'])} {html.escape(str(row['competition']).upper())} · {html.escape(str(row['team_name']).upper())} · {html.escape(str(row['pos_group']).upper())}</div>"
         f"<div class='oc-name'>{html.escape(str(row['player_name']))}</div>"
-        f"<div class='oc-pills'>{''.join(pills)}</div>"
+        f"{pills_html}"
         f"<div class='oc-ovr'>"
-        f"<div class='oc-score' style='background:{badge_bg}'>{imp:.0f}</div>"
-        f"<div class='oc-meta'><strong style='color:{INK}'>{html.escape(tier)}</strong> · {html.escape(rank_str)}<br>"
-        f"Per-80: {p80:.0f} · {age_s} · {bio_html} · {int(row['total_games'])} gms · {int(row['minutes_played_total'])} mins</div>"
+        f"<div class='oc-score' style='background:{badge_bg}'>{ovr:.0f}</div>"
+        f"<div class='oc-meta'><strong style='color:{INK}'>{html.escape(tier)}</strong> · Sports OVR · {html.escape(rank_str)}"
+        f"{at_line}<br>{age_s} · {bio_html} · {int(row['total_games'])} gms · {int(row['minutes_played_total'])} mins</div>"
         f"</div>"
+        f"<div class='oc-idx'><span>50-CENTERED IMPACT INDEX</span>"
+        f"<span><b>{imp:.0f}</b> Impact · <b>{p80:.0f}</b> Per 80 · <b>{tot:.0f}</b> Season Total</span></div>"
         f"<div class='oc-bars'><div class='oc-h'>Position Rating Areas</div>{''.join(bars)}</div>"
         f"<div class='oc-sw'>"
         f"<div><div class='oc-h'>Strengths</div>{strengths_html}</div>"

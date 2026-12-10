@@ -85,12 +85,17 @@ def _render_scout_summary(dossier: dict, row: pd.Series) -> None:
     st.html(scout_ledger_html(dossier))
 
     drivers = dossier["drivers"]
+    ovr_val = row.get("sports_ovr")
+    at_pct = row.get("all_time_pos_pct")
+    ovr_txt = f"<strong>Sports OVR {float(ovr_val):.0f}</strong>" if pd.notna(ovr_val) else ""
+    at_txt = f" ({float(at_pct):.0f}th all-time %ile)" if pd.notna(at_pct) else ""
+    lead = f"{ovr_txt}{at_txt} · " if ovr_txt else ""
     pos_txt = ", ".join(f"{d['area']} ({d['pct']:.0f}th)" for d in drivers["positives"]) or "None >=60th"
     neg_txt = ", ".join(f"{d['area']} ({d['pct']:.0f}th)" for d in drivers["negatives"]) or "None <45th"
     st.html(
         almanac_callout_html(
             "Rating Explainer",
-            f"{drivers['volume_note']}<br><strong>Top positive areas:</strong> {pos_txt} | <strong>Drags:</strong> {neg_txt}",
+            f"{lead}{drivers['volume_note']}<br><strong>Top positive areas:</strong> {pos_txt} | <strong>Drags:</strong> {neg_txt}",
         )
     )
 
@@ -199,8 +204,8 @@ def tab_player(
         c1.markdown(rating_card(df, row), unsafe_allow_html=True)
         c2.markdown(rating_card(df, other), unsafe_allow_html=True)
     st.caption(
-        f"50 is an average qualified player at his position that season (scale 0-99 = 50 + 15z; percentile shown alongside). "
-        f"{RATING_PER80_SHARE:.0%} per 80, {1 - RATING_PER80_SHARE:.0%} season total."
+        f"Sports OVR (55-99, average ~74) sits alongside All-Time Competition Position %ile and the 50-centered "
+        f"Impact Index (50 + 15z; {RATING_PER80_SHARE:.0%} per 80, {1 - RATING_PER80_SHARE:.0%} season total)."
     )
 
     with st.expander("Why He's Special: #1 & Top-3 Honours, Rare 2-Stat Combos & Records", expanded=True):

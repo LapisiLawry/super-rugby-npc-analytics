@@ -1,16 +1,18 @@
-"""Tests for Silver Fern Almanac (Template D) theme, cards, and transparent Plotly helpers."""
+"""Tests for Silver Fern Almanac (Template D) theme, masthead, Sports OVR cards, and Plotly helpers."""
 
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
+import numpy as np
 import plotly.io as pio
 
 APP_DIR = Path(__file__).resolve().parents[1] / "app"
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
+import ui.cards as cards_mod  # noqa: E402
 from rugby_platform.analytics import (  # noqa: E402
     build_era_adjusted_features,
     build_ratings,
@@ -20,16 +22,32 @@ from rugby_platform.analytics import (  # noqa: E402
     scout_summary,
     scouting_rows,
 )
-from ui.cards import mirrored_html, player_masthead_html, rating_card, scout_ledger_html, scouting_html  # noqa: E402
+from ui.cards import (  # noqa: E402
+    mirrored_html,
+    ovr_tier_badge,
+    rating_card,
+    scouting_html,
+    sports_ovr_value,
+)
 from ui.charts import radar_figure, venn_figure  # noqa: E402
+from ui.masthead import player_masthead_html, scout_ledger_html  # noqa: E402
 from ui.otw_card import otw_player_card_html  # noqa: E402
-from ui.theme import POUNAMU, club_colour, register_plotly_template  # noqa: E402
+from ui.theme import ALERT, INK, POUNAMU, SLATE_BLUE, club_colour, register_plotly_template  # noqa: E402
 
 
 def test_almanac_theme_cards_and_charts(synthetic_warehouse: dict[str, Path]) -> None:
     assert club_colour("North Harbour") == "#7A1C33"
     assert club_colour("Crusaders / Canterbury") == "#B81D24"
     assert club_colour("Unknown Club") == POUNAMU
+
+    assert cards_mod.player_masthead_html is player_masthead_html
+    assert cards_mod.scout_ledger_html is scout_ledger_html
+
+    assert ovr_tier_badge(92) == ("Elite", POUNAMU)
+    assert ovr_tier_badge(86) == ("Excellent", SLATE_BLUE)
+    assert ovr_tier_badge(80) == ("Standout", "#4A6B5D")
+    assert ovr_tier_badge(74) == ("Solid", INK)
+    assert ovr_tier_badge(68) == ("Developing", ALERT)
 
     register_plotly_template()
     assert pio.templates.default == "silver_fern_almanac"
@@ -43,29 +61,64 @@ def test_almanac_theme_cards_and_charts(synthetic_warehouse: dict[str, Path]) ->
     role_df = build_role_profiles(df, min_mins=min_mins)
 
     qual = df[df["minutes_played_total"] >= min_mins]
-    row_a = qual.iloc[0]
+    row_a = qual.iloc[0].copy()
     row_b = qual.iloc[1]
     dossier = scout_summary(df, feat_df, role_df, row_a, min_mins=min_mins)
 
     hero = player_masthead_html(row_a, dossier)
     assert club_colour(row_a["team_name"]) in hero
     assert str(row_a["player_name"]) in hero
-    assert str(dossier["player_type_tag"]).upper() in hero
 
-    dossier_freak = dict(dossier, freak_tag="Analytical Freak")
-    assert "ANALYTICAL FREAK" in player_masthead_html(row_a, dossier_freak)
+    dossier_freak = dict(dossier, freak_tag="Statistical Freak", player_type_tag="Ball Carrier", plays_like="Plays like Lock")
+    freak_hero = player_masthead_html(row_a, dossier_freak)
+    assert "STATISTICAL FREAK" in freak_hero
+    assert "ANALYTICAL FREAK" not in freak_hero
+    assert "BALL CARRIER" in freak_hero
+    assert "Plays like Lock" in freak_hero
 
-    narrative = build_scout_narrative(row_a, dossier)
-    otw_html = otw_player_card_html(df, row_a, dossier, narrative, {"otw_reason": "U23 Breakout"})
+    dossier_empty = dict(dossier, freak_tag="", player_type_tag="", plays_like="")
+    clean_hero = player_masthead_html(row_a, dossier_empty)
+    assert "<span class='ph-type'>" not in clean_hero
+    assert "<span class='ph-role'>" not in clean_hero
+    assert "<span class='ph-freak'>" not in clean_hero
+
+    row_elite = row_a.copy()
+    row_elite["sports_ovr"] = 92.0
+    row_elite["all_time_pos_pct"] = 97.0
+    narrative = build_scout_narrative(row_elite, dossier_freak)
+    otw_html = otw_player_card_html(df, row_elite, dossier_freak, narrative, {"otw_reason": "U23 Breakout"})
     assert "Scout Verdict" in otw_html
+    assert "STATISTICAL FREAK" in otw_html
     assert "OTW · U23 BREAKOUT" in otw_html
+    assert "Sports OVR" in otw_html
+    assert "Elite" in otw_html
+    assert POUNAMU in otw_html
+    assert f"97th %ile of all {row_elite['competition']} seasons" in otw_html
+    assert "50-CENTERED IMPACT INDEX" in otw_html
+
+    otw_clean = otw_player_card_html(df, row_elite, dossier_empty, narrative, None)
+    assert "<span class='oc-type'>" not in otw_clean
+    assert "<span class='oc-role'>" not in otw_clean
+    assert "<div class='oc-pills'>" not in otw_clean
 
     ledger = scout_ledger_html(dossier)
     assert "Standout Strengths" in ledger
     assert "Rate-Based Watch-Outs" in ledger
 
-    rc = rating_card(df, row_a)
-    assert "Impact Rating" in rc
+    rc_elite = rating_card(df, row_elite)
+    assert "Sports OVR" in rc_elite
+    assert "Elite" in rc_elite
+    assert POUNAMU in rc_elite
+    assert f"97th %ile of all {row_elite['competition']} seasons" in rc_elite
+    assert "50-Centered Impact Index" in rc_elite
+    assert "Per 80" in rc_elite
+    assert "Season Total" in rc_elite
+
+    row_fallback = row_a.drop(labels=["sports_ovr", "all_time_pos_pct"], errors="ignore")
+    expected_ovr = np.clip(74.0 + 8.0 * (float(row_fallback["impact_rating"]) - 50.0) / 15.0, 55.0, 99.0)
+    assert abs(sports_ovr_value(row_fallback) - expected_ovr) < 1e-9
+    rc_fallback = rating_card(df, row_fallback)
+    assert f">{expected_ovr:.0f}</div>" in rc_fallback
 
     srows_a = scouting_rows(df, row_a, "Position", min_mins)
     srows_b = scouting_rows(df, row_b, "Position", min_mins)

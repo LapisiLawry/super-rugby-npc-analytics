@@ -35,8 +35,10 @@ from rugby_platform.analytics.percentiles import (
     scouting_rows,
 )
 from rugby_platform.analytics.ratings import (
+    OVR_TIERS,
     RATING_TIERS,
     build_ratings,
+    ovr_tier,
     rating_group,
     rating_ranks,
     rating_tier,
@@ -61,6 +63,7 @@ __all__ = [
     "CAREER_ERAS",
     "CAREER_SECTIONS",
     "FEATURE_SUFFIXES",
+    "OVR_TIERS",
     "RATING_TIERS",
     "XV_POSITIONS",
     "best_by_era",
@@ -86,6 +89,7 @@ __all__ = [
     "honours_and_combos",
     "load_warehouse_frames",
     "match_strength_band",
+    "ovr_tier",
     "percentile_against",
     "percentile_series",
     "player_directory",

@@ -112,7 +112,10 @@ def tab_ones_to_watch(
                 st.caption("No qualified performers in this jersey filter.")
             for item in top_list:
                 star = " ★" if item.get("freak_tag") else ""
-                lbl = f"#{item['rank']} {item['player_name']}{star} · {item['team_name']} · Ovr {item['impact_rating']:.0f}"
+                imp = float(item.get("impact_rating", 50.0) or 50.0)
+                raw_ovr = item.get("sports_ovr")
+                ovr = float(raw_ovr) if pd.notna(raw_ovr) else float(max(55.0, min(99.0, 74.0 + 8.0 * (imp - 50.0) / 15.0)))
+                lbl = f"#{item['rank']} {item['player_name']}{star} · {item['team_name']} · OVR {ovr:.0f}"
                 if st.button(
                     lbl,
                     key=f"otw_top_{item['row_id']}",
