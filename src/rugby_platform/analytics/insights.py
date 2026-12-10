@@ -183,6 +183,8 @@ def scout_summary(
         "pool_size": len(pool),
         "plays_like": role_info.get("plays_like_label", f"Plays like {row['pos_group']}"),
         "frame_badge": role_info.get("frame_badge", "Balanced Frame"),
+        "player_type_tag": role_info.get("player_type_tag", f"All-Round {row['pos_group']}"),
+        "freak_tag": role_info.get("freak_tag", ""),
         "drivers": rating_driver_breakdown(row),
     }
 

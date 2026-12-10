@@ -20,7 +20,8 @@ def materialize_gold_analytics(db_path: Path, parquet_dir: Path | None = None, m
     ratings = build_ratings(df, min_mins=min_mins)
     ratings_out = pd.concat([df[["row_id"]].reset_index(drop=True), ratings.reset_index(drop=True)], axis=1)
 
-    roles = build_role_profiles(df, min_mins=min_mins)
+    df_rated = df.join(ratings)
+    roles = build_role_profiles(df_rated, min_mins=min_mins)
     roles_out = pd.concat([df[["row_id"]].reset_index(drop=True), roles.reset_index(drop=True)], axis=1)
 
     trans_out = build_npc_sr_translation(df, min_mins=min_mins)

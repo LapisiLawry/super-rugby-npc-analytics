@@ -25,7 +25,7 @@ def _check(dimension: str, name: str, layer: str, failed: int, total: int, statu
 
 
 def evaluate_all_checks(con: duckdb.DuckDBPyConnection) -> list[dict]:
-    """Run all 14 SQL checks across the 8 Data Quality dimensions."""
+    """Run all 16 SQL checks across the 8 Data Quality dimensions."""
     bronze_n = con.execute("SELECT COUNT(*) FROM bronze.raw_player_seasons").fetchone()[0]
     gold_n = con.execute("SELECT COUNT(*) FROM main.mart_player_seasons").fetchone()[0]
     files_n = con.execute("SELECT COUNT(*) FROM bronze.raw_ingestion_log").fetchone()[0]
@@ -104,6 +104,28 @@ def evaluate_all_checks(con: duckdb.DuckDBPyConnection) -> list[dict]:
         WHERE team_name IN ('Brumbies', 'Force', 'Rebels', 'Reds', 'Waratahs', 'Bay Of Plenty', 'Manawatu')
         """
     ).fetchone()[0]
+    stg_bio_players = con.execute(
+        "SELECT COUNT(DISTINCT raw_player_id) FROM main.stg_player_seasons WHERE height_cm IS NOT NULL"
+    ).fetchone()[0]
+    stg_bio_drift = con.execute(
+        """
+        SELECT COUNT(*) FROM (
+            SELECT raw_player_id FROM main.stg_player_seasons
+            GROUP BY raw_player_id HAVING MAX(height_cm) - MIN(height_cm) >= 5
+        )
+        """
+    ).fetchone()[0]
+    gold_bio_players = con.execute(
+        "SELECT COUNT(DISTINCT player_id) FROM main.mart_player_seasons WHERE height_cm IS NOT NULL"
+    ).fetchone()[0]
+    gold_bio_drift = con.execute(
+        """
+        SELECT COUNT(*) FROM (
+            SELECT player_id FROM main.mart_player_seasons
+            GROUP BY player_id HAVING MAX(height_cm) - MIN(height_cm) >= 5
+        )
+        """
+    ).fetchone()[0]
     checks.extend([
         _check("Consistency", "Mixed-case teamstat schema drift (lineouts_Lost)", "Bronze", mixed_team_files, files_n,
                "WARN" if mixed_team_files > 0 else "PASS",
@@ -112,6 +134,14 @@ def evaluate_all_checks(con: duckdb.DuckDBPyConnection) -> list[dict]:
                legacy_offload_rows + team_alias_rows, bronze_n,
                "WARN" if (legacy_offload_rows + team_alias_rows) > 0 else "PASS",
                f"{int(legacy_offload_rows):,} legacy `offload` rows; {team_alias_rows:,} un-standardized team names"),
+        _check("Consistency", "Cross-season biometric drift (>=5cm height jump)", "Bronze",
+               stg_bio_drift, stg_bio_players,
+               "WARN" if stg_bio_drift > 0 else "PASS",
+               f"{stg_bio_drift:,} players have >=5cm raw Opta height jumps across feeds (reconciled in Silver)"),
+        _check("Consistency", "Gold height consistency guard (0 players >=5cm drift)", "Gold",
+               gold_bio_drift, gold_bio_players,
+               "PASS" if gold_bio_drift == 0 else "FAIL",
+               f"{gold_bio_drift:,} Gold players with >=5cm height drift after career consensus"),
     ])
 
     # 4. Uniqueness

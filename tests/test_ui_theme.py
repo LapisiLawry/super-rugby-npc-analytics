@@ -48,6 +48,10 @@ def test_almanac_theme_cards_and_charts(synthetic_warehouse: dict[str, Path]) ->
     hero = player_masthead_html(row_a, dossier)
     assert club_colour(row_a["team_name"]) in hero
     assert str(row_a["player_name"]) in hero
+    assert str(dossier["player_type_tag"]).upper() in hero
+
+    dossier_freak = dict(dossier, freak_tag="Analytical Freak")
+    assert "ANALYTICAL FREAK" in player_masthead_html(row_a, dossier_freak)
 
     ledger = scout_ledger_html(dossier)
     assert "Standout Strengths" in ledger

@@ -77,8 +77,10 @@ def render_spotlight_card(row: pd.Series, dossier: dict, honours: pd.DataFrame, 
 
     # Header accent bar
     draw.rectangle([0, 0, W, 14], fill=TEAL)
-    comp_tag = f"{int(row['year'])} {row['competition'].upper()} SPOTLIGHT"
-    draw.text((64, 52), comp_tag, fill=TEAL, font=f_tag)
+    tags = [t for t in (dossier.get("freak_tag"), dossier.get("player_type_tag")) if t]
+    badge_txt = " · ".join(t.upper() for t in tags) if tags else "SPOTLIGHT"
+    comp_tag = f"{int(row['year'])} {row['competition'].upper()}  |  {badge_txt}"
+    draw.text((64, 52), comp_tag[:56], fill=TEAL, font=f_tag)
     draw.text((64, 92), str(row["player_name"]), fill=WHITE, font=f_title)
 
     h_s = f"{row['height_cm']:.0f}cm" if pd.notna(row.get("height_cm")) else "-"

@@ -156,7 +156,14 @@ def main() -> None:
     else:
         ratings = _cached_ratings(df, min_mins, f"{signature}:{min_mins}")
 
-    if min_mins == 300 and mat_roles is not None and not mat_roles.empty and len(mat_roles) == len(df):
+    df = df.join(ratings)
+    if (
+        min_mins == 300
+        and mat_roles is not None
+        and not mat_roles.empty
+        and len(mat_roles) == len(df)
+        and "player_type_tag" in mat_roles.columns
+    ):
         role_df = mat_roles.set_index("row_id").reindex(df["row_id"]).reset_index(drop=True)
         role_df.index = df.index
     else:
@@ -167,7 +174,6 @@ def main() -> None:
         if (min_mins == 300 and mat_trans is not None and not mat_trans.empty)
         else _cached_translation(df, min_mins, f"{signature}:{min_mins}")
     )
-    df = df.join(ratings)
 
     def _page_dossier() -> None:
         row, other, cohort = player_picker(df, directory)

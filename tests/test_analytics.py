@@ -63,6 +63,13 @@ def test_ratings_archetypes_roles_and_similarity_properties(synthetic_warehouse:
     role_df = build_role_profiles(df, min_mins=min_mins)
     assert len(role_df) == len(df)
     assert role_df["plays_like_label"].str.contains("Plays like").all()
+    assert {"player_type_tag", "freak_tag"}.issubset(role_df.columns)
+    assert (role_df.loc[df["minutes_played_total"] >= min_mins, "player_type_tag"].str.len() > 0).all()
+
+    # Gold biometric consistency: height_cm_raw / weight_kg_raw / biometrics_reconciled + zero >=5cm player height jumps
+    assert {"height_cm_raw", "weight_kg_raw", "biometrics_reconciled"}.issubset(df.columns)
+    h_span = df.groupby("player_id")["height_cm"].agg(lambda s: s.max() - s.min() if s.notna().any() else 0.0)
+    assert (h_span < 5.0).all()
 
     directory = player_directory(df)
     assert len(directory) == df["player_id"].nunique()
@@ -100,8 +107,8 @@ def test_stakeholder_insights_translation_and_png_cards(synthetic_warehouse: dic
     df = frames["df"]
     min_mins = 200
     feat_df = build_era_adjusted_features(df, min_mins=min_mins)
-    role_df = build_role_profiles(df, min_mins=min_mins)
     df = df.join(build_ratings(df, min_mins=min_mins))
+    role_df = build_role_profiles(df, min_mins=min_mins)
 
     npc_row = df[(df["competition"] == "NPC") & (df["pos_group"] == "Full Back") & (df["minutes_played_total"] >= min_mins)].iloc[0]
     dossier = scout_summary(df, feat_df, role_df, npc_row, min_mins=min_mins)

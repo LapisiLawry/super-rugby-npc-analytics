@@ -63,6 +63,123 @@ pos_mode as (
     select player_id, unit as mode_unit, pos_group as mode_pos_group
     from pos_counts
     where rn = 1
+),
+
+pos_bio_medians as (
+    select
+        pos_group,
+        median(case when height_cm between 155 and 220 then height_cm end) as pos_med_h,
+        median(case when weight_kg between 60 and 160 then weight_kg end) as pos_med_w
+    from with_canonical
+    where pos_group != 'Unclassified'
+    group by pos_group
+),
+
+player_max_year as (
+    select
+        player_id,
+        max(year) as max_year
+    from with_canonical
+    group by player_id
+),
+
+height_counts as (
+    select
+        wc.player_id,
+        wc.height_cm,
+        sum(case when wc.year >= pmy.max_year - 3 then 2.0 else 1.0 end) as recency_score,
+        count(*) as freq,
+        max(wc.year) as latest_yr,
+        sum(wc.minutes_played_total) as mins_sum
+    from with_canonical wc
+    join player_max_year pmy on wc.player_id = pmy.player_id
+    where wc.height_cm between 155 and 220
+    group by wc.player_id, wc.height_cm
+),
+
+height_consensus as (
+    select
+        hc.player_id,
+        hc.height_cm as canonical_height_cm
+    from (
+        select
+            hc.*,
+            row_number() over (
+                partition by hc.player_id
+                order by
+                    hc.recency_score desc,
+                    hc.freq desc,
+                    abs(hc.height_cm - coalesce(pbm.pos_med_h, hc.height_cm)) asc,
+                    hc.latest_yr desc,
+                    hc.mins_sum desc
+            ) as rn
+        from height_counts hc
+        left join pos_mode pm on hc.player_id = pm.player_id
+        left join pos_bio_medians pbm on pm.mode_pos_group = pbm.pos_group
+    ) hc
+    where rn = 1
+),
+
+weight_counts as (
+    select
+        wc.player_id,
+        wc.weight_kg,
+        sum(case when wc.year >= pmy.max_year - 3 then 2.0 else 1.0 end) as recency_score,
+        count(*) as freq,
+        max(wc.year) as latest_yr,
+        sum(wc.minutes_played_total) as mins_sum
+    from with_canonical wc
+    join player_max_year pmy on wc.player_id = pmy.player_id
+    where wc.weight_kg between 60 and 160
+    group by wc.player_id, wc.weight_kg
+),
+
+weight_consensus as (
+    select
+        wco.player_id,
+        wco.weight_kg as canonical_weight_kg
+    from (
+        select
+            wco.*,
+            row_number() over (
+                partition by wco.player_id
+                order by
+                    wco.recency_score desc,
+                    wco.freq desc,
+                    abs(wco.weight_kg - coalesce(pbm.pos_med_w, wco.weight_kg)) asc,
+                    wco.latest_yr desc,
+                    wco.mins_sum desc
+            ) as rn
+        from weight_counts wco
+        left join pos_mode pm on wco.player_id = pm.player_id
+        left join pos_bio_medians pbm on pm.mode_pos_group = pbm.pos_group
+    ) wco
+    where rn = 1
+),
+
+weight_stats as (
+    select
+        wc.player_id,
+        median(wc.weight_kg) as player_median_w,
+        count(*) as weight_seasons,
+        arg_min(wc.weight_kg, abs(wc.weight_kg - coalesce(pbm.pos_med_w, wc.weight_kg))) as closest_to_pos_w
+    from with_canonical wc
+    left join pos_mode pm on wc.player_id = pm.player_id
+    left join pos_bio_medians pbm on pm.mode_pos_group = pbm.pos_group
+    where wc.weight_kg between 60 and 160
+    group by wc.player_id
+),
+
+same_year_weight as (
+    select
+        wc.player_id,
+        wc.year,
+        max(wc.weight_kg) - min(wc.weight_kg) as yr_weight_spread,
+        arg_min(wc.weight_kg, abs(wc.weight_kg - wcon.canonical_weight_kg)) as yr_best_weight
+    from with_canonical wc
+    left join weight_consensus wcon on wc.player_id = wcon.player_id
+    where wc.weight_kg between 60 and 160
+    group by wc.player_id, wc.year
 )
 
 select
@@ -88,8 +205,29 @@ select
     c.player_team_id,
     c.team_name,
     coalesce(c.dob_clean, pr.latest_dob) as dob_clean,
-    coalesce(c.height_cm, pr.latest_height_cm) as height_cm,
-    coalesce(c.weight_kg, pr.latest_weight_kg) as weight_kg,
+    coalesce(hc.canonical_height_cm, case when c.height_cm between 155 and 220 then c.height_cm else null end) as height_cm,
+    c.height_cm as height_cm_raw,
+    case
+        when c.weight_kg is null or c.weight_kg not between 60 and 160 then wcon.canonical_weight_kg
+        when sy.yr_weight_spread >= 5 then sy.yr_best_weight
+        when ws.weight_seasons = 2 and abs(c.weight_kg - ws.player_median_w) >= 7.5 then ws.closest_to_pos_w
+        when wf.freq = 1 and abs(c.weight_kg - ws.player_median_w) >= 10 then wcon.canonical_weight_kg
+        else c.weight_kg
+    end as weight_kg,
+    c.weight_kg as weight_kg_raw,
+    (
+        (c.height_cm is not null and coalesce(hc.canonical_height_cm, case when c.height_cm between 155 and 220 then c.height_cm else null end) != c.height_cm)
+        or (
+            c.weight_kg is not null
+            and case
+                when c.weight_kg not between 60 and 160 then wcon.canonical_weight_kg
+                when sy.yr_weight_spread >= 5 then sy.yr_best_weight
+                when ws.weight_seasons = 2 and abs(c.weight_kg - ws.player_median_w) >= 7.5 then ws.closest_to_pos_w
+                when wf.freq = 1 and abs(c.weight_kg - ws.player_median_w) >= 10 then wcon.canonical_weight_kg
+                else c.weight_kg
+            end != c.weight_kg
+        )
+    ) as biometrics_reconciled,
     round(
         datediff('day', try_cast(coalesce(c.dob_clean, pr.latest_dob) as date), make_date(c.year, 7, 1)) / 365.25,
         1
@@ -164,3 +302,8 @@ select
 from with_canonical c
 join profile_rollups pr on c.player_id = pr.player_id
 left join pos_mode pm on c.player_id = pm.player_id
+left join height_consensus hc on c.player_id = hc.player_id
+left join weight_consensus wcon on c.player_id = wcon.player_id
+left join weight_stats ws on c.player_id = ws.player_id
+left join weight_counts wf on c.player_id = wf.player_id and c.weight_kg = wf.weight_kg
+left join same_year_weight sy on c.player_id = sy.player_id and c.year = sy.year

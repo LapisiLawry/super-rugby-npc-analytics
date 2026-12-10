@@ -34,10 +34,16 @@ from ui.theme import (
 
 
 def player_masthead_html(row: pd.Series, dossier: dict) -> str:
-    """Editorial serif player hero with thin dynamic club-colour rule and tabular vitals."""
+    """Editorial serif player hero with club rule, player-type / Freak tags, and bio reconciliation note."""
     club = club_colour(row.get("team_name"))
     h_s = f"{row['height_cm']:.0f}cm" if pd.notna(row.get("height_cm")) else "-"
     w_s = f"{row['weight_kg']:.0f}kg" if pd.notna(row.get("weight_kg")) else "-"
+    bio_html = f"{h_s} / {w_s}"
+    if bool(row.get("biometrics_reconciled")):
+        rh = f"{row['height_cm_raw']:.0f}cm" if pd.notna(row.get("height_cm_raw")) else "-"
+        rw = f"{row['weight_kg_raw']:.0f}kg" if pd.notna(row.get("weight_kg_raw")) else "-"
+        bio_html = f"<span class='hv'>{h_s} / {w_s}*{tip(f'Reconciled from raw Opta {rh} / {rw} via career consensus')}</span>"
+
     age_s = f"Age {row['age']:.1f}" if pd.notna(row.get("age")) else "Age -"
     yoy_m = row.get("yoy_minutes_delta")
     yoy_txt = f" · YoY Mins {yoy_m:+.0f}" if pd.notna(yoy_m) else ""
@@ -47,20 +53,32 @@ def player_masthead_html(row: pd.Series, dossier: dict) -> str:
         f"{html.escape(str(row['team_name']).upper())} · {html.escape(str(row['pos_group']).upper())} "
         f"({html.escape(str(row['raw_position']))})"
     )
+    freak = str(dossier.get("freak_tag") or "").strip()
+    ptype = str(dossier.get("player_type_tag") or "").strip()
+    freak_pill = f"<span class='ph-freak'>{html.escape(freak.upper())}</span>" if freak else ""
+    type_pill = f"<span class='ph-type'>{html.escape(ptype.upper())}</span>" if ptype else ""
     return (
         f"<style>.ph-wrap{{border-left:4px solid {club};border-top:1px solid {HAIRLINE};"
         f"border-bottom:1px solid {HAIRLINE};padding:12px 0 12px 18px;margin:4px 0 12px}}"
         f".ph-kicker{{font-size:11px;font-weight:600;letter-spacing:.08em;color:{club};margin-bottom:2px}}"
-        f".ph-name{{font-family:{FONT_DISPLAY};font-size:44px;line-height:1.03;color:{INK};margin:0 0 6px}}"
+        f".ph-head{{display:flex;align-items:baseline;flex-wrap:wrap;gap:10px;margin:0 0 6px}}"
+        f".ph-name{{font-family:{FONT_DISPLAY};font-size:44px;line-height:1.03;color:{INK};margin:0}}"
+        f".ph-freak{{background:{POUNAMU};color:{CANVAS};font-family:{FONT_MONO};font-size:11px;font-weight:600;"
+        f"letter-spacing:.07em;padding:3px 9px;border-radius:3px;text-transform:uppercase}}"
+        f".ph-type{{border:1px solid {club};color:{club};background:{SURFACE};font-family:{FONT_MONO};"
+        f"font-size:11px;font-weight:600;letter-spacing:.06em;padding:2px 8px;border-radius:3px;text-transform:uppercase}}"
         f".ph-vitals{{font-family:{FONT_MONO};font-variant-numeric:tabular-nums;font-size:12px;color:{MUTED}}}"
         f".ph-role{{display:inline-block;background:{LINEN};color:{INK};font-size:11px;font-weight:600;"
-        f"padding:2px 8px;border-radius:3px;margin-right:8px;font-family:{FONT_MONO}}}</style>"
+        f"padding:2px 8px;border-radius:3px;margin-right:8px;font-family:{FONT_MONO}}}"
+        + TOOLTIP_CSS
+        + "</style>"
         f"<div class='ph-wrap'>"
         f"<div class='ph-kicker'>{kicker}</div>"
-        f"<div class='ph-name'>{html.escape(str(row['player_name']))}</div>"
+        f"<div class='ph-head'><span class='ph-name'>{html.escape(str(row['player_name']))}</span>"
+        f"{freak_pill}{type_pill}</div>"
         f"<div class='ph-vitals'>"
         f"<span class='ph-role'>{html.escape(str(dossier.get('plays_like', row['pos_group'])))}</span>"
-        f"{h_s} / {w_s} ({html.escape(str(dossier.get('frame_badge', 'Balanced Frame')))}) · {age_s} · "
+        f"{bio_html} ({html.escape(str(dossier.get('frame_badge', 'Balanced Frame')))}) · {age_s} · "
         f"{int(row['total_games'])} gms · {int(row['minutes_played_total'])} mins{yoy_txt}{extra}"
         f"</div></div>"
     )
