@@ -149,8 +149,9 @@ html, body, [data-testid="stAppViewContainer"], .stApp {{
   letter-spacing: 0.02em;
 }}
 
-.block-container {{
-  padding-top: 1.1rem !important;
+.block-container,
+[data-testid="stMainBlockContainer"] {{
+  padding-top: 4.75rem !important;
   padding-bottom: 2.5rem !important;
   max-width: 1320px;
 }}
