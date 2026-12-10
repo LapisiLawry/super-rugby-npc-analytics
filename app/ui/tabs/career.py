@@ -11,8 +11,22 @@ from rugby_platform.config import SIMILARITY_CORE_FEATURES, SIMILARITY_MODERN_FE
 from ui.tables import season_label, show_chart, show_table
 
 
-def tab_career(df: pd.DataFrame, directory: pd.DataFrame, min_mins: int, arch: pd.DataFrame) -> None:
+def tab_career(df: pd.DataFrame, careers_mart: pd.DataFrame, directory: pd.DataFrame, min_mins: int, arch: pd.DataFrame) -> None:
     st.subheader("Career trajectory")
+    if not careers_mart.empty:
+        with st.expander("All-Time Career Milestones (Gold Mart)"):
+            top_c = careers_mart.head(50)[[
+                "player_name", "primary_pos_group", "first_year", "last_year", "total_player_seasons",
+                "career_games", "career_minutes", "career_tries", "career_carries", "career_metres",
+                "career_av_gain", "career_tackles", "career_tackle_pct", "teams",
+            ]].rename(columns={
+                "player_name": "Player", "primary_pos_group": "Position", "first_year": "First",
+                "last_year": "Last", "total_player_seasons": "Seasons", "career_games": "Games",
+                "career_minutes": "Minutes", "career_tries": "Tries", "career_carries": "Carries",
+                "career_metres": "Metres", "career_av_gain": "m/Carry", "career_tackles": "Tackles",
+                "career_tackle_pct": "Tackle %", "teams": "Teams",
+            })
+            show_table(top_c, height=300)
     labels = directory["label"].tolist()
     default = directory.index[directory["player_name"] == "Ardie Savea"]
     c1, c2, c3 = st.columns([1.8, 1.2, 2])

@@ -2,7 +2,7 @@ with base as (
     select * from {{ ref('int_player_identities') }}
 ),
 
--- Merge mid-season two-team transfers within the same (competition, year, player_id)
+-- Merge mid-season two-team transfers & exclude zero-minute squad placeholders
 deduped as (
     select
         competition,
@@ -86,9 +86,9 @@ deduped as (
         sum(tackles_try_conceded) as tackles_try_conceded
     from base
     group by competition, year, player_id
+    having sum(minutes_played_total) > 0
 ),
 
--- Apply derived stats & strict era NULL masks (never replace unrecorded stats with 0)
 era_masked as (
     select
         competition || '|' || cast(year as varchar) || '|' || player_id as row_id,
@@ -98,7 +98,6 @@ era_masked as (
         player_id,
         player_name,
         all_names,
-        -- Deduplicate repeated team name if a player appeared twice under same team
         array_to_string(list_distinct(string_split(team_name_raw, ' / ')), ' / ') as team_name,
         dob_clean,
         height_cm,
@@ -121,7 +120,7 @@ era_masked as (
         tackles,
         missed_tackles,
         case when (tackles + missed_tackles) > 0 then tackles / (tackles + missed_tackles) * 100.0 else null end as true_tackle_pct,
-        case when (competition = 'Super Rugby' and year < 2014) or (competition = 'NPC' and year < 2016) then null else turnovers_won end as turnovers_won,
+        {{ mask_turnover_era('turnovers_won') }} as turnovers_won,
         turnovers_conceded,
         lineout_catches,
         lineout_won_steal,
@@ -135,8 +134,8 @@ era_masked as (
         pen_defs,
         pen_offs,
         bad_passes,
-        case when (competition = 'Super Rugby' and year < 2014) or (competition = 'NPC' and year < 2016) then null else lineouts_won end as lineouts_won,
-        case when (competition = 'Super Rugby' and year < 2014) or (competition = 'NPC' and year < 2016) then null else throws_lost end as throws_lost,
+        {{ mask_turnover_era('lineouts_won') }} as lineouts_won,
+        {{ mask_turnover_era('throws_lost') }} as throws_lost,
         yellow_cards,
         red_cards,
         coalesce(conversion_goals, 0) * 2 + coalesce(penalty_goals, 0) * 3 as goal_points,
@@ -146,43 +145,48 @@ era_masked as (
                     / (coalesce(conversion_goals, 0) + coalesce(penalty_goals, 0) + coalesce(missed_conversion_goals, 0) + coalesce(missed_penalty_goals, 0)) * 100.0
             else null
         end as goal_pct,
-        -- Tier 2 modern stats (NULL pre-modern; partial NULL in 2021-2022)
         metres / nullif(carries, 0) as av_gain,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else post_contact_metres end as post_contact_metres,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else post_contact_metres / nullif(carries, 0) end as av_post_contact_metres,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else carries_crossed_gain_line end as carries_crossed_gain_line,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else carries_not_made_gain_line end as carries_not_made_gain_line,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) or year in (2021, 2022) then null else carry_dominant end as carry_dominant,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) or year in (2021, 2022) then null else carry_dominant / nullif(carries, 0) * 100.0 end as dominant_carry_percent,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) or year in (2021, 2022) then null else dominant_tackles end as dominant_tackles,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else tackle_turnover end as tackle_turnover,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else tackle_try_saver end as tackle_try_saver,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else tackle_offload_allowed end as tackle_offload_allowed,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else tackle_penalty_conceded end as tackle_penalty_conceded,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else ruck_arrival end as ruck_arrival,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else ruck_arrival_attack end as ruck_arrival_attack,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else ruck_arrival_defence end as ruck_arrival_defence,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else att_ruck_arrival_effectiveness end as att_ruck_arrival_effectiveness,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else def_ruck_arrival_effectiveness end as def_ruck_arrival_effectiveness,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) or year in (2021, 2022) then null else line_break_assists end as line_break_assists,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else touches end as touches,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else handling_error end as handling_error,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else kick_metres end as kick_metres,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else carries_one_out_drive end as carries_one_out_drive,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) or year in (2021, 2022) then null else carries_one_out_drive_metres end as carries_one_out_drive_metres,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else carries_pick_and_go end as carries_pick_and_go,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) or year in (2021, 2022) then null else carries_pick_and_go_metres end as carries_pick_and_go_metres,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) then null else carries_kick_return end as carries_kick_return,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) or year in (2021, 2022) then null else carries_kick_return_metres end as carries_kick_return_metres,
-        case when (competition = 'Super Rugby' and year < 2022) or (competition = 'NPC' and year < 2021) or year in (2021, 2022) then null else carries_support_metres end as carries_support_metres,
-        -- Tier 3 2026+ stats
-        case when year < 2026 then null else ruck_arrivals_within_1st_3 end as ruck_arrivals_within_1st_3,
-        case when year < 2026 then null else tackle_height_legs end as tackle_height_legs,
-        case when year < 2026 then null else tackle_height_lower_torso end as tackle_height_lower_torso,
-        case when year < 2026 then null else tackle_height_upper_torso end as tackle_height_upper_torso,
-        case when year < 2026 then null else tackle_height_no_contact end as tackle_height_no_contact,
-        case when year < 2026 then null else tackles_try_conceded end as tackles_try_conceded,
-        coalesce(tackles, 0) + coalesce(missed_tackles, 0) as total_tackles
+        {{ mask_tier2_era('post_contact_metres') }} as post_contact_metres,
+        {{ mask_tier2_era('post_contact_metres / nullif(carries, 0)') }} as av_post_contact_metres,
+        {{ mask_tier2_era('carries_crossed_gain_line') }} as carries_crossed_gain_line,
+        {{ mask_tier2_era('carries_not_made_gain_line') }} as carries_not_made_gain_line,
+        {{ mask_tier2_partial_era('carry_dominant') }} as carry_dominant,
+        {{ mask_tier2_partial_era('carry_dominant / nullif(carries, 0) * 100.0') }} as dominant_carry_percent,
+        {{ mask_tier2_partial_era('dominant_tackles') }} as dominant_tackles,
+        {{ mask_tier2_era('tackle_turnover') }} as tackle_turnover,
+        {{ mask_tier2_era('tackle_try_saver') }} as tackle_try_saver,
+        {{ mask_tier2_era('tackle_offload_allowed') }} as tackle_offload_allowed,
+        {{ mask_tier2_era('tackle_penalty_conceded') }} as tackle_penalty_conceded,
+        {{ mask_tier2_era('ruck_arrival') }} as ruck_arrival,
+        {{ mask_tier2_era('ruck_arrival_attack') }} as ruck_arrival_attack,
+        {{ mask_tier2_era('ruck_arrival_defence') }} as ruck_arrival_defence,
+        {{ mask_tier2_era('att_ruck_arrival_effectiveness') }} as att_ruck_arrival_effectiveness,
+        {{ mask_tier2_era('def_ruck_arrival_effectiveness') }} as def_ruck_arrival_effectiveness,
+        {{ mask_tier2_partial_era('line_break_assists') }} as line_break_assists,
+        {{ mask_tier2_era('touches') }} as touches,
+        {{ mask_tier2_era('handling_error') }} as handling_error,
+        {{ mask_tier2_era('kick_metres') }} as kick_metres,
+        {{ mask_tier2_era('carries_one_out_drive') }} as carries_one_out_drive,
+        {{ mask_tier2_partial_era('carries_one_out_drive_metres') }} as carries_one_out_drive_metres,
+        {{ mask_tier2_era('carries_pick_and_go') }} as carries_pick_and_go,
+        {{ mask_tier2_partial_era('carries_pick_and_go_metres') }} as carries_pick_and_go_metres,
+        {{ mask_tier2_era('carries_kick_return') }} as carries_kick_return,
+        {{ mask_tier2_partial_era('carries_kick_return_metres') }} as carries_kick_return_metres,
+        {{ mask_tier2_partial_era('carries_support_metres') }} as carries_support_metres,
+        {{ mask_tier3_era('ruck_arrivals_within_1st_3') }} as ruck_arrivals_within_1st_3,
+        {{ mask_tier3_era('tackle_height_legs') }} as tackle_height_legs,
+        {{ mask_tier3_era('tackle_height_lower_torso') }} as tackle_height_lower_torso,
+        {{ mask_tier3_era('tackle_height_upper_torso') }} as tackle_height_upper_torso,
+        {{ mask_tier3_era('tackle_height_no_contact') }} as tackle_height_no_contact,
+        {{ mask_tier3_era('tackles_try_conceded') }} as tackles_try_conceded,
+        coalesce(tackles, 0) + coalesce(missed_tackles, 0) as total_tackles,
+        -- Rate-based weakness metrics (with minimum denominator gates)
+        {{ mask_tier2_era('case when carries >= 15 and carries_not_made_gain_line is not null then carries_not_made_gain_line / carries * 100.0 else null end') }} as behind_gainline_rate,
+        case when passes >= 20 and bad_passes is not null then bad_passes / passes * 100.0 else null end as bad_pass_rate,
+        {{ mask_tier2_era('case when (coalesce(carries, 0) + coalesce(passes, 0)) >= 20 and handling_error is not null then handling_error / (carries + passes) * 100.0 else null end') }} as handling_error_rate,
+        case when (coalesce(carries, 0) + coalesce(passes, 0)) >= 20 and turnovers_conceded is not null then turnovers_conceded / (carries + passes) * 100.0 else null end as turnover_conceded_rate,
+        case when (coalesce(tackles, 0) + coalesce(missed_tackles, 0)) >= 15 then missed_tackles / (tackles + missed_tackles) * 100.0 else null end as missed_tackle_rate,
+        {{ mask_tier2_era('case when (coalesce(tackles, 0) + coalesce(missed_tackles, 0)) >= 15 and tackle_offload_allowed is not null then tackle_offload_allowed / (tackles + missed_tackles) * 100.0 else null end') }} as offload_allowed_rate
     from deduped
 )
 
@@ -253,5 +257,11 @@ select
     tackle_height_lower_torso / nullif(minutes_played_total / 80.0, 0) as tackle_height_lower_torso_p80,
     tackle_height_upper_torso / nullif(minutes_played_total / 80.0, 0) as tackle_height_upper_torso_p80,
     tackle_height_no_contact / nullif(minutes_played_total / 80.0, 0) as tackle_height_no_contact_p80,
-    tackles_try_conceded / nullif(minutes_played_total / 80.0, 0) as tackles_try_conceded_p80
+    tackles_try_conceded / nullif(minutes_played_total / 80.0, 0) as tackles_try_conceded_p80,
+    behind_gainline_rate as behind_gainline_rate_p80,
+    bad_pass_rate as bad_pass_rate_p80,
+    handling_error_rate as handling_error_rate_p80,
+    turnover_conceded_rate as turnover_conceded_rate_p80,
+    missed_tackle_rate as missed_tackle_rate_p80,
+    offload_allowed_rate as offload_allowed_rate_p80
 from era_masked

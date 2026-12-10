@@ -37,12 +37,14 @@ def tab_all_time(
     )
     labels = directory["label"].tolist()
     default = directory.index[directory["player_name"] == "Ardie Savea"]
-    c1, c2, c3, c4 = st.columns([2.2, 1, 1.2, 1.2])
+    c1, c2, c3, c4 = st.columns([2.2, 1, 1.1, 1.1])
     pick = c1.selectbox("Player", labels, index=int(default[0]) if len(default) else 0, key="at_player")
     scope = c2.selectbox("Career in", ["Super Rugby", "NPC", "Both"], key="at_scope")
     floor = c3.number_input("Minimum career minutes", 0, 10000, 1500, 100, key="at_floor")
-    weight = c4.slider("Per-80 weight (rest is totals)", 0.5, 1.0, 0.8, 0.05, key="at_weight")
-    same_role = st.checkbox("Same position only", value=True, key="at_role")
+    body_weight = c4.slider("Body type weight", 0.0, 0.40, 0.15, 0.05, key="at_body")
+    c_opt1, c_opt2 = st.columns(2)
+    weight = c_opt1.slider("Per-80 weight (rest is totals)", 0.5, 1.0, 0.8, 0.05, key="at_weight")
+    same_role = c_opt2.checkbox("Same position only", value=True, key="at_role")
 
     pid = directory.loc[directory["label"] == pick, "player_id"].iloc[0]
     career, profile = _cached_career_table(df, feat_df, arch, scope, min_mins, signature)
@@ -66,7 +68,7 @@ def tab_all_time(
         st.warning(f"He has under {floor:,} career minutes here, so his profile is based on a small sample.")
 
     vec = career_vector(career, profile, position)
-    args = dict(exclude=pid, min_career=floor, same_role=same_role, p80_weight=weight)
+    args = dict(exclude=pid, min_career=floor, same_role=same_role, p80_weight=weight, body_weight=body_weight)
     matches = find_similar_careers(career, profile, vec, row["pos_group"], top_n=25, **args)
     if matches.empty:
         st.warning("No qualifying careers. Lower the minimum career minutes.")

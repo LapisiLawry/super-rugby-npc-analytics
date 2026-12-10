@@ -185,6 +185,15 @@ def venn_view(df: pd.DataFrame, arch: pd.DataFrame, min_mins: int) -> None:
         show_table(table, config, height=420)
 
 
+COMBO_PRESETS = {
+    "Custom Axes": None,
+    "Workhorse x Efficiency (Carries/80 vs Metres/Carry)": ("carries", "Per 80", "av_gain", "Per 80"),
+    "Volume x Elusiveness (Carries/80 vs Defenders Beaten/80)": ("carries", "Per 80", "defenders_beaten", "Per 80"),
+    "Breakdown Engine (Tackles/80 vs Turnovers Won/80)": ("tackles", "Per 80", "turnovers_won", "Per 80"),
+    "Playmaker Volume x Creation (Passes/80 vs Try Assists/80)": ("passes", "Per 80", "try_assist", "Per 80"),
+}
+
+
 def tab_graph(df: pd.DataFrame, arch: pd.DataFrame, directory: pd.DataFrame, min_mins: int) -> None:
     st.subheader("Graph Explorer")
     chart = st.radio("Chart", ["Scatter plot", "Venn diagram"], horizontal=True, key="gr_chart")
@@ -193,11 +202,17 @@ def tab_graph(df: pd.DataFrame, arch: pd.DataFrame, directory: pd.DataFrame, min
         return
     stat_keys = list(PROFILE_AXES) + ALL_TRACKED_STATS + ["lineout_actions"]
     fmt = lambda k: PROFILE_AXES.get(k, STAT_LABELS.get(k, k))  # noqa: E731
+    preset = st.selectbox("Combo preset (Analytical Freak shortcuts)", list(COMBO_PRESETS), key="gr_preset")
+    preset_vals = COMBO_PRESETS[preset]
     c1, c2, c3, c4 = st.columns([1.5, 1, 1.5, 1])
-    x_stat = c1.selectbox("X axis", stat_keys, index=stat_keys.index("tackles"), format_func=fmt, key="gr_x")
-    x_kind = c2.selectbox("X value", VALUE_TYPES, key="gr_xk", disabled=x_stat in PROFILE_AXES)
-    y_stat = c3.selectbox("Y axis", stat_keys, index=stat_keys.index("carries"), format_func=fmt, key="gr_y")
-    y_kind = c4.selectbox("Y value", VALUE_TYPES, key="gr_yk", disabled=y_stat in PROFILE_AXES)
+    x_def = preset_vals[0] if preset_vals else "tackles"
+    y_def = preset_vals[2] if preset_vals else "carries"
+    xk_def = VALUE_TYPES.index(preset_vals[1]) if preset_vals else 0
+    yk_def = VALUE_TYPES.index(preset_vals[3]) if preset_vals else 0
+    x_stat = c1.selectbox("X axis", stat_keys, index=stat_keys.index(x_def), format_func=fmt, key=f"gr_x_{preset}")
+    x_kind = c2.selectbox("X value", VALUE_TYPES, index=xk_def, key=f"gr_xk_{preset}", disabled=x_stat in PROFILE_AXES)
+    y_stat = c3.selectbox("Y axis", stat_keys, index=stat_keys.index(y_def), format_func=fmt, key=f"gr_y_{preset}")
+    y_kind = c4.selectbox("Y value", VALUE_TYPES, index=yk_def, key=f"gr_yk_{preset}", disabled=y_stat in PROFILE_AXES)
     filtered = graph_filters(df, arch, min_mins)
 
     c1, c2, c3, c4 = st.columns([1.2, 1, 2, 1])

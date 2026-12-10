@@ -2,6 +2,7 @@
 data/raw/
 data/warehouse/
 data/parquet/
+data/runs/
 *.duckdb
 *.duckdb.wal
 *.parquet

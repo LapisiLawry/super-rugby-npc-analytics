@@ -3,6 +3,23 @@ with raw as (
     where not (comp_id = '205' and season_year < 2009)
 ),
 
+fixes as (
+    select * from {{ ref('team_name_fixes') }}
+),
+
+with_pos_str as (
+    select
+        r.*,
+        coalesce(f.canonical_name, trim(r.team_name)) as clean_team_name,
+        coalesce(
+            nullif(nullif(nullif(trim(r.regular_position), ''), '-1'), 'None'),
+            nullif(trim(r.position_name), ''),
+            ''
+        ) as raw_pos_clean
+    from raw r
+    left join fixes f on trim(r.team_name) = f.raw_name
+),
+
 cleaned as (
     select
         source_file,
@@ -13,94 +30,18 @@ cleaned as (
         cast(player_id as varchar) as raw_player_id,
         cast(player_team_id as varchar) as player_team_id,
         trim(player_name) as raw_player_name,
-        case trim(team_name)
-            when 'Brumbies' then 'ACT Brumbies'
-            when 'Force' then 'Western Force'
-            when 'Rebels' then 'Melbourne Rebels'
-            when 'Reds' then 'Queensland Reds'
-            when 'Waratahs' then 'NSW Waratahs'
-            when 'Bay Of Plenty' then 'Bay of Plenty'
-            when 'Manawatu' then 'Manawatū'
-            else trim(team_name)
-        end as team_name,
+        clean_team_name as team_name,
         case
             when nullif(trim(dob), '') > '1900' then trim(dob)
             else null
         end as dob_clean,
         case when height_cm_raw > 0 then cast(height_cm_raw as double) else null end as height_cm,
         case when weight_kg_raw > 0 then cast(weight_kg_raw as double) else null end as weight_kg,
-        coalesce(
-            nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'),
-            nullif(trim(position_name), ''),
-            ''
-        ) as raw_position,
-        case
-            when lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%prop%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) in ('forward 1', 'forward 3') then 'Forwards'
-            when lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%hooker%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) = 'forward 2' then 'Forwards'
-            when lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%lock%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) in ('forward 4', 'forward 5') then 'Forwards'
-            when lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%flanker%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%number 8%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%no. 8%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%no 8%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%back row%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%loose%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) in ('forward 6', 'forward 7', 'forward 8') then 'Forwards'
-            when lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%scrum half%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%halfback%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) = 'back 1' then 'Backs'
-            when lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%fly half%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%outside half%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%first five%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) = 'back 2' then 'Backs'
-            when lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%centre%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%center%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) in ('back 4', 'back 5') then 'Backs'
-            when lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%wing%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%full back%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%fullback%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%utility back%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%outside back%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) in ('back 3', 'back 6', 'back 7') then 'Backs'
-            else 'Other'
-        end as unit,
-        case
-            when lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%prop%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) in ('forward 1', 'forward 3') then 'Prop'
-            when lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%hooker%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) = 'forward 2' then 'Hooker'
-            when lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%lock%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) in ('forward 4', 'forward 5') then 'Lock'
-            when lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%flanker%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%number 8%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%no. 8%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%no 8%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%back row%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%loose%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) in ('forward 6', 'forward 7', 'forward 8') then 'Loose Forward'
-            when lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%scrum half%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%halfback%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) = 'back 1' then 'Halfback'
-            when lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%fly half%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%outside half%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%first five%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) = 'back 2' then 'First Five'
-            when lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%centre%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%center%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) in ('back 4', 'back 5') then 'Midfield'
-            when lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%wing%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%full back%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%fullback%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%utility back%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) like '%outside back%'
-                 or lower(coalesce(nullif(nullif(nullif(trim(regular_position), ''), '-1'), 'None'), nullif(trim(position_name), ''), '')) in ('back 3', 'back 6', 'back 7') then 'Outside Back'
-            else 'Unclassified'
-        end as pos_group,
+        raw_pos_clean as raw_position,
+        {{ map_position_unit('raw_pos_clean') }} as unit,
+        {{ map_position_group('raw_pos_clean') }} as pos_group,
         total_games,
         minutes_played_total,
-        -- Semantic shift harmonization: modern Opta puts catches in lineout_takes
         case
             when has_lineout_takes then lineout_takes
             else lineouts_to_own_player
@@ -170,7 +111,7 @@ cleaned as (
         tackle_height_upper_torso,
         tackle_height_no_contact,
         tackles_try_conceded
-    from raw
+    from with_pos_str
 )
 
 select * from cleaned

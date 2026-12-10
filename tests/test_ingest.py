@@ -31,13 +31,18 @@ def test_bronze_quarantine_and_schema_evolution(synthetic_warehouse: dict[str, P
         assert evo[-1][1] > evo[0][1]
 
 
-def test_gold_marts_unique_and_era_masked(synthetic_warehouse: dict[str, Path]) -> None:
+def test_gold_marts_unique_zero_mins_excluded_and_materialized(synthetic_warehouse: dict[str, Path]) -> None:
     with duckdb_conn(synthetic_warehouse["db_path"], read_only=True) as con:
         total, distinct_ids = con.execute(
             "SELECT COUNT(*), COUNT(DISTINCT row_id) FROM main.mart_player_seasons"
         ).fetchone()
         assert total > 0
         assert total == distinct_ids
+
+        zero_mins = con.execute(
+            "SELECT COUNT(*) FROM main.mart_player_seasons WHERE minutes_played_total <= 0"
+        ).fetchone()[0]
+        assert zero_mins == 0
 
         pre_2009 = con.execute(
             "SELECT COUNT(*) FROM main.mart_player_seasons WHERE competition = 'Super Rugby' AND year < 2009"
@@ -58,3 +63,8 @@ def test_gold_marts_unique_and_era_masked(synthetic_warehouse: dict[str, Path]) 
             "SELECT COUNT(*) FROM main.mart_player_seasons WHERE team_name IN ('Brumbies', 'Reds', 'Force', 'Manawatu')"
         ).fetchone()[0]
         assert legacy_aliases == 0
+
+        mat_r = con.execute("SELECT COUNT(*) FROM main.mart_player_ratings").fetchone()[0]
+        mat_roles = con.execute("SELECT COUNT(*) FROM main.mart_player_roles").fetchone()[0]
+        assert mat_r == total
+        assert mat_roles == total

@@ -28,7 +28,7 @@ def test_eight_dimensions_captured_and_gold_gates_pass(synthetic_warehouse: dict
 
     by_check = {c["check_name"]: c for c in report.checks}
     assert by_check["Gold row_id primary key uniqueness"]["status"] == "PASS"
-    assert by_check["Gold weight > 0 guard"]["status"] == "PASS"
+    assert by_check["Gold weight > 0 & minutes > 0 guards"]["status"] == "PASS"
     assert by_check["Era NULL discipline (unrecorded stats never stored as fake 0)"]["status"] == "PASS"
 
     assert by_check["Sentinel negative/zero player weights in Bronze"]["failed_rows"] > 0

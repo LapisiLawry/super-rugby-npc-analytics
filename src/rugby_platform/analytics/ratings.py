@@ -1,4 +1,4 @@
-"""Position-weighted Impact Ratings, area breakdowns, and team workload adjustments."""
+"""Position-weighted Impact Ratings, percentile standing, and team workload adjustments."""
 
 from __future__ import annotations
 
@@ -36,6 +36,8 @@ def rating_tier(value: float) -> tuple[str, str]:
 
 
 def rating_group(row_position: str, pos_group: str) -> str:
+    if pos_group in ("Wing", "Full Back"):
+        return pos_group
     if pos_group != "Outside Back":
         return pos_group
     return "Full Back" if "full" in str(row_position).lower() else "Wing"
@@ -132,8 +134,16 @@ def build_ratings(df: pd.DataFrame, min_mins: int) -> pd.DataFrame:
         rate = _standardise(_blend_areas(rate_areas, group) * reliability, ref)
         volume = _standardise(_blend_areas(total_areas, group), ref)
         blend = _standardise(RATING_PER80_SHARE * rate + (1 - RATING_PER80_SHARE) * volume, ref)
+        impact = np.clip(50 + RATING_SCALE * blend, 0, 99)
+        ref_imp = np.sort(impact[ref & ~np.isnan(impact)])
+        rating_pct = (
+            (np.searchsorted(ref_imp, impact, "left") + np.searchsorted(ref_imp, impact, "right")) / 2 / len(ref_imp) * 100
+            if len(ref_imp)
+            else np.nan
+        )
         out = pd.DataFrame({
-            "impact_rating": np.clip(50 + RATING_SCALE * blend, 0, 99),
+            "impact_rating": impact,
+            "rating_pct": rating_pct,
             "rating_per80": np.clip(50 + RATING_SCALE * rate, 0, 99),
             "rating_total": np.clip(50 + RATING_SCALE * volume, 0, 99),
             "rating_qualified": mins >= min_mins,

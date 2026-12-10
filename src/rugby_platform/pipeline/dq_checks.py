@@ -75,6 +75,9 @@ def evaluate_all_checks(con: duckdb.DuckDBPyConnection) -> list[dict]:
     gold_bad_weight = con.execute(
         "SELECT COUNT(*) FROM main.mart_player_seasons WHERE weight_kg IS NOT NULL AND weight_kg <= 0"
     ).fetchone()[0]
+    gold_zero_mins = con.execute(
+        "SELECT COUNT(*) FROM main.mart_player_seasons WHERE minutes_played_total <= 0"
+    ).fetchone()[0]
     checks.extend([
         _check("Validity", "Sentinel negative/zero player weights in Bronze", "Bronze", neg_weight, bronze_n,
                "WARN" if neg_weight > 0 else "PASS",
@@ -83,8 +86,9 @@ def evaluate_all_checks(con: duckdb.DuckDBPyConnection) -> list[dict]:
                out_pct_tackle + out_pct_ruck, bronze_n,
                "WARN" if (out_pct_tackle + out_pct_ruck) > 0 else "PASS",
                f"{out_pct_tackle:,} rows with tackle_height_*_percentage > 1.0; {out_pct_ruck:,} rows with ruck effectiveness > 1.0"),
-        _check("Validity", "Gold weight > 0 guard", "Gold", gold_bad_weight, gold_n,
-               "PASS" if gold_bad_weight == 0 else "FAIL", f"{gold_bad_weight:,} Gold rows with non-positive weight"),
+        _check("Validity", "Gold weight > 0 & minutes > 0 guards", "Gold", gold_bad_weight + gold_zero_mins, gold_n,
+               "PASS" if (gold_bad_weight + gold_zero_mins) == 0 else "FAIL",
+               f"{gold_bad_weight:,} Gold rows with weight <= 0; {gold_zero_mins:,} Gold rows with 0 minutes"),
     ])
 
     # 3. Consistency

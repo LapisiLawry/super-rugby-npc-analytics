@@ -9,6 +9,7 @@ from ui.tabs.legends import tab_legends
 from ui.tabs.player_lookup import player_picker, tab_player
 from ui.tabs.rankings import tab_rankings
 from ui.tabs.similarity import tab_similarity
+from ui.tabs.social_studio import tab_social_studio
 
 __all__ = [
     "player_picker",
@@ -21,4 +22,5 @@ __all__ = [
     "tab_player",
     "tab_rankings",
     "tab_similarity",
+    "tab_social_studio",
 ]

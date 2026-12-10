@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 
 from rugby_platform.config import (
+    HOOKER_ONLY_STATS,
     LOWER_IS_BETTER,
     POSITION_PLURALS,
     RATE_OR_PCT_STATS,
@@ -83,11 +84,13 @@ def scouting_rows(df: pd.DataFrame, row: pd.Series, cohort: str, min_mins: int) 
     out = []
     for section, stats in SCOUT_SECTIONS.items():
         for stat in stats:
-            if stat in ("lineouts_won", "throws_lost") and row["pos_group"] != "Hooker":
+            if stat in HOOKER_ONLY_STATS and row["pos_group"] != "Hooker":
                 continue
             if stat in ("lineout_catches", "lineout_won_steal") and row["pos_group"] == "Hooker":
                 continue
             col = f"{stat}_p80"
+            if col not in pool.columns:
+                continue
             value = row.get(col, np.nan)
             if pd.isna(value) or pool[col].notna().sum() == 0 or (pool[col].fillna(0) == 0).all():
                 continue

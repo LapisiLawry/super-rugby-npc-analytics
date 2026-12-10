@@ -11,6 +11,12 @@ from rugby_platform.analytics.careers import (
     find_similar_careers,
     weighted_profile,
 )
+from rugby_platform.analytics.insights import (
+    first_since_records,
+    honours_and_combos,
+    rating_driver_breakdown,
+    scout_summary,
+)
 from rugby_platform.analytics.loader import load_warehouse_frames, player_directory
 from rugby_platform.analytics.percentiles import (
     cohort_name,
@@ -29,29 +35,34 @@ from rugby_platform.analytics.ratings import (
     rating_ranks,
     rating_tier,
 )
+from rugby_platform.analytics.role_profiles import build_role_profiles
 from rugby_platform.analytics.similarity import (
-    ERA_BANDS,
     FEATURE_SUFFIXES,
     best_by_era,
     build_era_adjusted_features,
     explain_match,
     find_similar,
+    match_strength_band,
     position_weights,
     rank_matches,
+    resolve_scope_mask,
     target_vector,
 )
+from rugby_platform.analytics.social_cards import render_spotlight_card, render_then_vs_now_card
+from rugby_platform.analytics.translation import build_npc_sr_translation, project_npc_to_super_rugby
 
 __all__ = [
     "CAREER_ERAS",
     "CAREER_SECTIONS",
-    "ERA_BANDS",
     "FEATURE_SUFFIXES",
     "RATING_TIERS",
     "best_by_era",
     "build_archetypes",
     "build_career_table",
     "build_era_adjusted_features",
+    "build_npc_sr_translation",
     "build_ratings",
+    "build_role_profiles",
     "career_rows",
     "career_seasons",
     "career_vector",
@@ -61,17 +72,26 @@ __all__ = [
     "explain_match",
     "find_similar",
     "find_similar_careers",
+    "first_since_records",
+    "honours_and_combos",
     "load_warehouse_frames",
+    "match_strength_band",
     "percentile_against",
     "percentile_series",
     "player_directory",
     "position_weights",
+    "project_npc_to_super_rugby",
     "radar_percentile",
     "rank_matches",
     "rank_text",
+    "rating_driver_breakdown",
     "rating_group",
     "rating_ranks",
     "rating_tier",
+    "render_spotlight_card",
+    "render_then_vs_now_card",
+    "resolve_scope_mask",
+    "scout_summary",
     "scouting_rows",
     "short_arch",
     "target_vector",

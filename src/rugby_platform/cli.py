@@ -1,15 +1,19 @@
-"""Command-line interface for ingestion, incremental replay, dbt build, DQ audit, and cloud sync."""
+"""Command-line interface for ingestion, incremental replay, dbt build, materialization, DQ audit, and sync."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from rugby_platform.config import (
     DBT_PROJECT_DIR,
+    PACKAGE_ROOT,
     get_db_path,
     get_parquet_dir,
     get_raw_dir,
@@ -17,12 +21,13 @@ from rugby_platform.config import (
 )
 from rugby_platform.pipeline.dq import run_data_quality_audit
 from rugby_platform.pipeline.ingest import duckdb_conn, ingest_to_bronze
+from rugby_platform.pipeline.materialize import materialize_gold_analytics
 from rugby_platform.pipeline.storage import get_storage_backend
 from rugby_platform.pipeline.synthetic import generate_synthetic_dataset
 
 
 def run_dbt_build(db_path: Path) -> None:
-    """Execute `dbt build` against the target DuckDB file and export Gold Parquet marts."""
+    """Execute `dbt build` (seeds + models + tests) against target DuckDB and export Gold Parquet."""
     env = os.environ.copy()
     env["RUGBY_DB_PATH"] = str(Path(db_path).resolve())
     dbt_bin = Path(sys.executable).parent / "dbt"
@@ -40,7 +45,8 @@ def run_dbt_build(db_path: Path) -> None:
 
 
 def build_all(raw_dir: Path, db_path: Path, parquet_dir: Path, simulate: bool = False) -> None:
-    """Run Bronze ingestion -> dbt Core Silver/Gold build -> 8-Dimension DQ audit."""
+    """Run Bronze ingestion -> dbt Core Silver/Gold build -> Gold materialization -> 8-Dimension DQ audit."""
+    t0 = time.monotonic()
     summary = ingest_to_bronze(
         raw_dir=raw_dir,
         db_path=db_path,
@@ -53,9 +59,28 @@ def build_all(raw_dir: Path, db_path: Path, parquet_dir: Path, simulate: bool = 
         f"player_rows={summary.player_rows:,} team_rows={summary.team_rows:,}"
     )
     run_dbt_build(db_path)
-    print("[dbt] Silver & Gold models + schema tests passed.")
+    print("[dbt] Seeds, Silver & Gold models + schema tests passed.")
+    mat_counts = materialize_gold_analytics(db_path=db_path, parquet_dir=parquet_dir, min_mins=300)
+    print(f"[materialize] {mat_counts}")
     dq = run_data_quality_audit(db_path=db_path, parquet_dir=parquet_dir)
     print(f"[dq] 8-Dimension overall score={dq.overall_score:.2f}% ({len(dq.checks)} checks)")
+
+    runs_dir = PACKAGE_ROOT / "data" / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now(timezone.utc)
+    run_log = {
+        "timestamp": ts.isoformat(),
+        "raw_dir": str(raw_dir),
+        "db_path": str(db_path),
+        "simulate": simulate,
+        "files_loaded": summary.files_loaded,
+        "stubs": summary.empty_stubs,
+        "quarantined": summary.quarantined,
+        "materialized": mat_counts,
+        "dq_overall_score": dq.overall_score,
+        "duration_sec": round(time.monotonic() - t0, 2),
+    }
+    (runs_dir / f"run_{ts.strftime('%Y%m%dT%H%M%SZ')}.json").write_text(json.dumps(run_log, indent=2), encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:

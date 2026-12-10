@@ -21,12 +21,14 @@ def rating_card(df: pd.DataFrame, row: pd.Series) -> str:
     if pd.isna(row.get("impact_rating", np.nan)):
         return "<div>No rating this season.</div>"
     value = float(row["impact_rating"])
+    pct_val = row.get("rating_pct", np.nan)
+    pct_badge = f" ({pct_val:.0f}th %ile)" if pd.notna(pct_val) else ""
     tier, colour = rating_tier(value)
     (pos_rank, pos_n), (all_rank, all_n) = rating_ranks(df, row)
     qualified = bool(row["rating_qualified"])
     group = POSITION_PLURALS.get(row["rating_group"], "players")
     ranks = (
-        f"#{pos_rank} of {pos_n} {group} · #{all_rank} of {all_n} in the competition"
+        f"#{pos_rank} of {pos_n} {group}{pct_badge} · #{all_rank} of {all_n} in the competition"
         if qualified
         else "Provisional: under the minutes needed to be ranked"
     )

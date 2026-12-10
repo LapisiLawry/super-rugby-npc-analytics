@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from rugby_platform.analytics import compute_season_rankings_and_percentiles
-from rugby_platform.config import ALL_TRACKED_STATS, LOWER_IS_BETTER, STAT_LABELS
+from rugby_platform.config import ALL_TRACKED_STATS, HOOKER_ONLY_STATS, LOWER_IS_BETTER, STAT_LABELS
 from ui.tables import rank_col, show_table
 
 
@@ -35,22 +35,26 @@ def tab_leaderboard(df: pd.DataFrame, min_mins: int) -> None:
         return
     year = c2.selectbox("Season (actual year)", years, key="lb_yr")
     season = df[(df["competition"] == comp) & (df["year"] == year)]
-    stats = [s for s in ALL_TRACKED_STATS + ["lineout_actions"] if season[s].notna().any() and (season[s].fillna(0) != 0).any()]
+    cohort = c4.selectbox(
+        "Compare against",
+        [
+            "Whole Competition", "Unit: Forwards", "Unit: Backs", "Pos: Loose Forward",
+            "Pos: Lock", "Pos: Prop", "Pos: Hooker", "Pos: Halfback", "Pos: First Five",
+            "Pos: Midfield", "Pos: Wing", "Pos: Full Back", "Pos: Outside Back",
+        ],
+        key="lb_cohort",
+    )
+    hide_hooker = cohort not in ("Whole Competition", "Unit: Forwards", "Pos: Hooker")
+    stats = [
+        s for s in ALL_TRACKED_STATS + ["lineout_actions"]
+        if season[s].notna().any() and (season[s].fillna(0) != 0).any() and not (hide_hooker and s in HOOKER_ONLY_STATS)
+    ]
     stat = c3.selectbox(
         "Stat to rank",
         stats,
         index=stats.index("tackles") if "tackles" in stats else 0,
         format_func=lambda x: STAT_LABELS.get(x, x),
         key="lb_stat",
-    )
-    cohort = c4.selectbox(
-        "Compare against",
-        [
-            "Whole Competition", "Unit: Forwards", "Unit: Backs", "Pos: Loose Forward",
-            "Pos: Lock", "Pos: Prop", "Pos: Hooker", "Pos: Halfback", "Pos: First Five",
-            "Pos: Midfield", "Pos: Outside Back",
-        ],
-        key="lb_cohort",
     )
     if st.checkbox("Show Impact Rating leaderboard for this season", key="lb_rating"):
         rating_table(season)

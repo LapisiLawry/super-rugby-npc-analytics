@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Super Rugby & NPC Analytics Engineering Platform: DuckDB + dbt Core warehouse, 8-Dimension Data Quality gate, and 9-tab Streamlit app over 20 years of Opta rugby feeds.
+Super Rugby & NPC Analytics Engineering Platform: DuckDB + dbt Core warehouse, 8-Dimension Data Quality gate, and 10-tab Streamlit app over Opta rugby feeds (Gold coverage 2009 to 2026).
 
 ---
 
@@ -9,7 +9,18 @@ Super Rugby & NPC Analytics Engineering Platform: DuckDB + dbt Core warehouse, 8
 1. **Skip large or generated files unless explicitly asked:**
    - Do NOT read `docs/*.excalidraw` (2,200+ lines of canvas JSON).
    - Do NOT read `data/`, `.venv/`, `dbt_project/target/`, or `dbt_project/logs/`.
-2. **Read only the module you need:** Every Python module is split by single responsibility (~50 to 250 lines). Check the map below and jump straight to the exact file.
+2. **Read only the module you need:** Every Python module is split by single responsibility (~40 to 250 lines).
+
+---
+
+## Task Routing Table
+
+| If the task is... | Read first | Edit | Run to verify |
+| :--- | :--- | :--- | :--- |
+| Ingestion, cloud sync, or DQ audit | `src/rugby_platform/pipeline/CONTEXT.md` | `pipeline/{storage,ingest,dq_checks,materialize}.py` | `.venv/bin/pytest tests/test_ingest.py tests/test_dq.py tests/test_storage.py` |
+| SQL models, seeds, or era masks | `dbt_project/CONTEXT.md` | `dbt_project/{seeds,macros,models}/` | `.venv/bin/python -m rugby_platform.cli build-all` |
+| Ratings, similarity, body-type, or insights | `src/rugby_platform/analytics/__init__.py` | `analytics/{ratings,role_profiles,similarity,insights,translation,social_cards}.py` | `.venv/bin/pytest tests/test_analytics.py` |
+| UI tabs or PNG Studio | `app/CONTEXT.md` | `app/ui/tabs/<tab>.py` | `.venv/bin/ruff check app && .venv/bin/pytest -v` |
 
 ---
 
@@ -17,33 +28,21 @@ Super Rugby & NPC Analytics Engineering Platform: DuckDB + dbt Core warehouse, 8
 
 | Path | Owns | Dependency Direction |
 | :--- | :--- | :--- |
-| `src/rugby_platform/config/` | `paths.py` (env paths), `stats.py` (stat tiers/labels/aliases), `weights.py` (rating & archetype weights) | Leaf (no internal imports) |
-| `src/rugby_platform/pipeline/` | `storage.py` (Local/S3), `opta_parser.py` (JSONP parse), `ingest.py` (Bronze DuckDB/Parquet), `synthetic*.py` (CI generator), `dq*.py` (8-Dimension SQL audit) | Imports `config` only |
-| `src/rugby_platform/analytics/` | `loader.py`, `percentiles.py`, `ratings.py`, `archetypes.py`, `similarity.py`, `careers.py` (all Streamlit-independent) | Imports `config` + `pipeline.ingest` |
+| `src/rugby_platform/config/` | `paths.py`, `stats.py` (fluid clusters, rate stats), `weights.py` | Leaf (no internal imports) |
+| `src/rugby_platform/pipeline/` | `storage.py`, `opta_parser.py`, `ingest.py`, `materialize.py`, `synthetic*.py`, `dq*.py` | Imports `config`, `analytics` (materialize) |
+| `src/rugby_platform/analytics/` | `loader.py`, `percentiles.py`, `ratings.py`, `role_profiles.py`, `archetypes.py`, `similarity.py`, `careers.py`, `insights.py`, `translation.py`, `social_cards.py` | Imports `config` + `pipeline.ingest` |
 | `src/rugby_platform/cli.py` | CLI commands (`generate-synthetic`, `ingest`, `simulate`, `dbt`, `dq`, `build-all`, `sync-down`, `sync-up`) | Imports `config`, `pipeline` |
-| `dbt_project/models/` | `staging/` (cleaning + drift fixes), `intermediate/` (ID merge, dedup, era NULLs, per-80s), `marts/` (Gold tables + tests) | Reads `bronze.*` |
-| `app/streamlit_app.py` | Thin app shell + auto-bootstrap | Imports `analytics`, `pipeline`, `ui` |
-| `app/ui/` | `tables.py`, `cards.py`, `charts.py`, and `tabs/` (1 file per tab: `leaderboard`, `rankings`, `player_lookup`, `graph_explorer`, `similarity`, `all_time`, `career`, `legends`, `data_quality`) | Imports `analytics`, `config` |
-| `tests/` | `conftest.py`, `test_ingest.py`, `test_dq.py`, `test_analytics.py` | Tests `pipeline` & `analytics` |
-
----
-
-## Standard Commands
-
-```bash
-.venv/bin/ruff check src app tests
-.venv/bin/python -m rugby_platform.cli generate-synthetic
-.venv/bin/python -m rugby_platform.cli build-all --simulate
-.venv/bin/pytest -v
-.venv/bin/streamlit run app/streamlit_app.py
-```
+| `dbt_project/` | `seeds/team_name_fixes.csv`, `macros/`, `models/{staging,intermediate,marts}/` | Reads `bronze.*` |
+| `app/streamlit_app.py` | Thin 10-tab shell + materialized Gold fast-path | Imports `analytics`, `pipeline`, `ui` |
+| `app/ui/` | `tables.py`, `cards.py`, `charts.py`, and `tabs/` (1 file per tab, 10 tabs total) | Imports `analytics`, `config` |
+| `tests/` | `conftest.py`, `test_ingest.py`, `test_dq.py`, `test_storage.py`, `test_analytics.py` | Tests `pipeline` & `analytics` |
 
 ---
 
 ## Hard Invariants
 
-1. **Zero proprietary data in Git:** Never commit `opta_*.txt`, `*.duckdb`, `*.parquet`, `.env`, or secrets.
-2. **Module size ceiling:** Keep Python files single-purpose and concise (aim under ~250 lines; split into a subpackage if a file grows past ~280 lines).
-3. **Era NULL discipline:** Unrecorded historical stats (pre-2021 Tier 2, pre-2026 Tier 3, pre-2014/2016 turnovers) must remain `NULL`, never `0`.
-4. **Gold primary key uniqueness:** `mart_player_seasons.row_id` (`competition|year|player_id`) must remain 100% unique.
+1. **Zero proprietary data in Git:** Never commit `opta_*.txt`, `*.duckdb`, `*.parquet`, `data/runs/`, `.env`, or secrets.
+2. **Module size ceiling:** Keep Python files single-purpose and concise (aim under ~250 lines).
+3. **Era NULL discipline & zero-min guard:** Unrecorded historical stats must remain `NULL`, never `0`; zero-minute squad rows are excluded before Gold.
+4. **Rate-based weaknesses & event guards:** Never rank raw error counts as weaknesses or surface shared-zero `#1` honours.
 5. **Documentation style:** Zero em dashes in `README.md` and `AGENTS.md`.

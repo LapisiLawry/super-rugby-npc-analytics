@@ -1,4 +1,4 @@
-"""DuckDB Gold mart loader and searchable player directory builder."""
+"""DuckDB Gold mart loader (with fast path for materialized analytics marts) & directory."""
 
 from __future__ import annotations
 
@@ -11,11 +11,42 @@ from rugby_platform.pipeline.ingest import duckdb_conn
 
 
 def load_warehouse_frames(db_path: Path) -> dict[str, pd.DataFrame]:
-    """Load Gold player-seasons, ingestion log, schema evolution, and DQ tables."""
+    """Load Gold marts, ingestion log, schema evolution, DQ tables, and optional materialized marts."""
     with duckdb_conn(db_path, read_only=True) as con:
+        existing_tables = {
+            r[0]
+            for r in con.execute(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'main'"
+            ).fetchall()
+        }
         df = con.execute(
             "SELECT * FROM main.mart_player_seasons ORDER BY competition, year, player_name"
         ).df()
+        team_seasons = (
+            con.execute("SELECT * FROM main.mart_team_seasons ORDER BY competition, year DESC, scoring_rank").df()
+            if "mart_team_seasons" in existing_tables
+            else pd.DataFrame()
+        )
+        careers = (
+            con.execute("SELECT * FROM main.mart_player_careers ORDER BY career_minutes DESC").df()
+            if "mart_player_careers" in existing_tables
+            else pd.DataFrame()
+        )
+        mat_ratings = (
+            con.execute("SELECT * FROM main.mart_player_ratings").df()
+            if "mart_player_ratings" in existing_tables
+            else pd.DataFrame()
+        )
+        mat_roles = (
+            con.execute("SELECT * FROM main.mart_player_roles").df()
+            if "mart_player_roles" in existing_tables
+            else pd.DataFrame()
+        )
+        mat_translation = (
+            con.execute("SELECT * FROM main.mart_npc_sr_translation").df()
+            if "mart_npc_sr_translation" in existing_tables
+            else pd.DataFrame()
+        )
         health = con.execute(
             """
             SELECT
@@ -32,17 +63,17 @@ def load_warehouse_frames(db_path: Path) -> dict[str, pd.DataFrame]:
         evolution = con.execute(
             "SELECT * FROM bronze.schema_evolution_log ORDER BY batch_step"
         ).df()
-        dq_dims = con.execute(
-            "SELECT * FROM dq.dimension_scores ORDER BY score ASC"
-        ).df()
-        dq_checks = con.execute(
-            "SELECT * FROM dq.check_results"
-        ).df()
-        dq_anomalies = con.execute(
-            "SELECT * FROM dq.anomaly_samples"
-        ).df()
+        dq_dims = con.execute("SELECT * FROM dq.dimension_scores ORDER BY score ASC").df()
+        dq_checks = con.execute("SELECT * FROM dq.check_results").df()
+        dq_anomalies = con.execute("SELECT * FROM dq.anomaly_samples").df()
+
     return {
         "df": df,
+        "team_seasons": team_seasons,
+        "careers": careers,
+        "mat_ratings": mat_ratings,
+        "mat_roles": mat_roles,
+        "mat_translation": mat_translation,
         "health": health,
         "evolution": evolution,
         "dq_dims": dq_dims,

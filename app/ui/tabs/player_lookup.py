@@ -1,4 +1,4 @@
-"""Tab 3: Player Lookup, Scouting Report, and Head-to-Head Comparison."""
+"""Tab 1: Scout Dossier (Strengths / Weaknesses / Twins / #1 Honours / NPC->SR Projection)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,11 @@ from rugby_platform.analytics import (
     cohort_pool,
     compute_season_rankings_and_percentiles,
     find_similar,
+    first_since_records,
+    honours_and_combos,
+    project_npc_to_super_rugby,
     radar_percentile,
+    scout_summary,
     scouting_rows,
     short_arch,
     target_vector,
@@ -18,6 +22,7 @@ from rugby_platform.analytics import (
 from rugby_platform.config import (
     ALL_TRACKED_STATS,
     ARCHETYPES,
+    HOOKER_ONLY_STATS,
     RADAR_STATS,
     RATING_PER80_SHARE,
     SCOUT_SECTIONS,
@@ -37,7 +42,9 @@ def season_options(df: pd.DataFrame, pid: str) -> tuple[list[str], dict[str, str
 
 def player_picker(df: pd.DataFrame, directory: pd.DataFrame) -> tuple[pd.Series, pd.Series | None, str]:
     labels = directory["label"].tolist()
-    default = directory.index[directory["player_name"] == "Peter Lakai"]
+    default = directory.index[directory["player_name"] == "Hunter Rice"]
+    if len(default) == 0:
+        default = directory.index[directory["player_name"] == "Peter Lakai"]
     c1, c2, c3 = st.columns([2.4, 1.4, 1.0])
     pick = c1.selectbox(
         "Search player", labels, index=int(default[0]) if len(default) else 0, key="pl_player",
@@ -64,6 +71,44 @@ def player_picker(df: pd.DataFrame, directory: pd.DataFrame) -> tuple[pd.Series,
     return row, df[df["row_id"] == other_rid].iloc[0], cohort
 
 
+def _render_scout_summary(dossier: dict, row: pd.Series) -> None:
+    st.markdown("#### 10-Second Scout Summary")
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        st.markdown(f"**Strengths** *(vs {dossier['pool_size']} in role)*")
+        if dossier["strengths"]:
+            for s in dossier["strengths"]:
+                st.markdown(f"- **{s['label']}**: {s['value']:.2f}/80 · **{s['pct']:.0f}th %ile** (`{s['rank']}`, {s['events']} events)")
+        else:
+            st.caption("No stats >= 70th percentile with >= 5 events.")
+    with c2:
+        st.markdown("**Rate-Based Watch-Outs**")
+        if dossier["weaknesses"]:
+            for w in dossier["weaknesses"]:
+                st.markdown(f"- **{w['label']}**: {w['value']:.1f}% · **{w['pct']:.0f}th %ile** (`{w['rank']}`)")
+        else:
+            st.caption("No rate weaknesses <= 35th percentile.")
+    with c3:
+        st.markdown("**Closest Twins** *(Fluid + Body Type)*")
+        for label_prefix, frame in (("Same comp", dossier["similar_same"]), (dossier["other_comp"], dossier["similar_cross"])):
+            if not frame.empty:
+                top = frame.iloc[0]
+                st.markdown(
+                    f"- **{label_prefix}:** {top['Player']} ({top['Season']}, {top['Team']}) "
+                    f"— **{top['Match Strength']}** ({top['Similarity %']}%, {top['Frame']})"
+                )
+        if dossier["similar_same"].empty and dossier["similar_cross"].empty:
+            st.caption("No qualifying fluid matches.")
+
+    drivers = dossier["drivers"]
+    pos_txt = ", ".join(f"{d['area']} ({d['pct']:.0f}th)" for d in drivers["positives"]) or "None >=60th"
+    neg_txt = ", ".join(f"{d['area']} ({d['pct']:.0f}th)" for d in drivers["negatives"]) or "None <45th"
+    st.info(
+        f"**Rating Explainer:** {drivers['volume_note']}  \n"
+        f"**Top positive areas:** {pos_txt} | **Drags:** {neg_txt}"
+    )
+
+
 def archetype_panel(row: pd.Series, arch: pd.DataFrame) -> None:
     if row.name not in arch.index:
         return
@@ -82,12 +127,6 @@ def archetype_panel(row: pd.Series, arch: pd.DataFrame) -> None:
     fig.update_layout(height=190, margin=dict(l=0, r=10, t=0, b=0), xaxis=dict(range=[0, 100], visible=False))
     with c2:
         show_chart(fig)
-    notes = ["This measures the shape of his game, not how good he is."]
-    if a["no_turnovers"]:
-        notes.append("Turnovers weren't recorded this season, so a Breakdown Fetcher can't be identified properly.")
-    if row["minutes_played_total"] < 300:
-        notes.append("Under 300 minutes, so treat this as a rough guide.")
-    st.caption(" ".join(notes))
 
 
 def comparison_panel(
@@ -131,6 +170,8 @@ def full_stat_table(df: pd.DataFrame, row: pd.Series, min_mins: int) -> None:
     season = df[(df["competition"] == row["competition"]) & (df["year"] == row["year"])]
     rows = []
     for stat in ALL_TRACKED_STATS:
+        if stat in HOOKER_ONLY_STATS and row["pos_group"] != "Hooker":
+            continue
         if pd.isna(row[stat]) or (season[stat].fillna(0) == 0).all():
             continue
         ranks = compute_season_rankings_and_percentiles(season, stat, min_mins)
@@ -146,17 +187,28 @@ def full_stat_table(df: pd.DataFrame, row: pd.Series, min_mins: int) -> None:
 
 
 def tab_player(
-    df: pd.DataFrame, feat_df: pd.DataFrame, arch: pd.DataFrame, min_mins: int,
-    row: pd.Series, other: pd.Series | None, cohort: str,
+    df: pd.DataFrame, feat_df: pd.DataFrame, arch: pd.DataFrame, role_df: pd.DataFrame,
+    trans_df: pd.DataFrame, min_mins: int, row: pd.Series, other: pd.Series | None, cohort: str,
 ) -> None:
+    dossier = scout_summary(df, feat_df, role_df, row, min_mins)
+    h_s = f"{row['height_cm']:.0f}cm" if pd.notna(row.get("height_cm")) else "?"
+    w_s = f"{row['weight_kg']:.0f}kg" if pd.notna(row.get("weight_kg")) else "?"
+    age_s = f"Age {row['age']:.1f}" if pd.notna(row.get("age")) else "Age ?"
+    yoy_m = row.get("yoy_minutes_delta")
+    yoy_txt = f" · YoY Mins: {yoy_m:+.0f}" if pd.notna(yoy_m) else ""
+    extra = f" · Also listed as {row['all_names']}" if row.get("all_names") else ""
+
     st.markdown(f"### {row['player_name']} - {season_label(row)} ({row['team_name']})")
-    extra = f" · Also listed as {row['all_names']}" if row["all_names"] else ""
     st.caption(
-        f"{row['pos_group']} ({row['raw_position']}) · {int(row['total_games'])} games · "
-        f"{int(row['minutes_played_total'])} minutes ({row['minutes_played_total'] / 80:.1f} 80s){extra}"
+        f"{row['pos_group']} ({row['raw_position']}) · {dossier['plays_like']} · "
+        f"{h_s} / {w_s} ({dossier['frame_badge']}) · {age_s} · "
+        f"{int(row['total_games'])} games · {int(row['minutes_played_total'])} mins{yoy_txt}{extra}"
     )
     if row["minutes_played_total"] < min_mins:
-        st.warning(f"Under {min_mins} minutes, so his per-80 numbers are a small sample. Percentiles compare him with qualified players.")
+        st.warning(f"Under {min_mins} minutes, so per-80 numbers are a small sample.")
+
+    _render_scout_summary(dossier, row)
+
     if other is None:
         st.markdown(rating_card(df, row), unsafe_allow_html=True)
     else:
@@ -164,13 +216,38 @@ def tab_player(
         c1.markdown(rating_card(df, row), unsafe_allow_html=True)
         c2.markdown(rating_card(df, other), unsafe_allow_html=True)
     st.caption(
-        f"50 is an average qualified player at his position that season. {RATING_PER80_SHARE:.0%} per 80, {1 - RATING_PER80_SHARE:.0%} season total."
+        f"50 is an average qualified player at his position that season (scale 0-99 = 50 + 15z; percentile shown alongside). "
+        f"{RATING_PER80_SHARE:.0%} per 80, {1 - RATING_PER80_SHARE:.0%} season total."
     )
-    archetype_panel(row, arch)
-    if other is not None and other.name in arch.index:
-        role = arch.loc[other.name]
-        st.caption(f"{other['player_name']} {season_label(other)}: {short_arch(role['primary'])} ({role[role['primary']]:.0f}%), then {short_arch(role['secondary'])}.")
 
+    with st.expander("Why He's Special: #1 & Top-3 Honours, Rare 2-Stat Combos & Records", expanded=True):
+        honours_df, combos_df = honours_and_combos(df, row, min_mins)
+        records = first_since_records(df, row, min_mins)
+        for rec in records:
+            st.success(rec)
+        c_left, c_right = st.columns([1.1, 1])
+        with c_left:
+            st.markdown("**#1 to #3 Ranks (Min 5 Events, Zero Shared Zeros)**")
+            if honours_df.empty:
+                st.caption("No top-3 honours meeting minimum event guards.")
+            else:
+                show_table(honours_df, height=240)
+        with c_right:
+            st.markdown("**Rare 2-Stat Combo Clubs (>=80th %ile on Both)**")
+            if combos_df.empty:
+                st.caption("No qualifying 2-stat combo clubs this season.")
+            else:
+                show_table(combos_df, height=240)
+
+    if row["competition"] == "NPC" and not trans_df.empty:
+        with st.expander("NPC -> Super Rugby Translation Projection (from Dual-Comp Players)"):
+            proj = project_npc_to_super_rugby(df, trans_df, row, min_mins=min_mins)
+            if proj.empty:
+                st.caption("Not enough recorded stats to project Super Rugby rates.")
+            else:
+                show_table(proj, height=320)
+
+    archetype_panel(row, arch)
     rows = scouting_rows(df, row, cohort, min_mins)
     pool = cohort_pool(df, row, cohort, min_mins)
     if other is None:
@@ -195,7 +272,7 @@ def tab_player(
 
     if other is None:
         vec = target_vector(df, feat_df, [row["row_id"]], SIMILARITY_CORE_FEATURES)
-        best = find_similar(df, feat_df, vec, row["pos_group"], exclude_player=row["player_id"], comp=row["competition"], min_mins=min_mins, top_n=1)
+        best = find_similar(df, feat_df, vec, row["pos_group"], unit=row["unit"], exclude_player=row["player_id"], comp=row["competition"], min_mins=min_mins, top_n=1)
         if not best.empty:
             comparison_panel(df, row, df[df["row_id"] == best.iloc[0]["row_id"]].iloc[0], cohort, min_mins, True)
     else:

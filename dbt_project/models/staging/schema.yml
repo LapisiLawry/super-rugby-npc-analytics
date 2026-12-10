@@ -2,7 +2,7 @@ version: 2
 
 models:
   - name: stg_player_seasons
-    description: "Cleaned Bronze player-seasons with quarantined pre-2009 SR excluded, position mapping, and semantic drift fixes."
+    description: "Cleaned Bronze player-seasons with quarantined pre-2009 SR excluded, macro position mapping, seed team fixes, and semantic drift fixes."
     columns:
       - name: competition
         tests:
@@ -16,7 +16,7 @@ models:
                 values: ["Forwards", "Backs", "Other"]
 
   - name: stg_team_seasons
-    description: "Cleaned Bronze team-seasons with standardized franchise names and harmonized lineouts_lost."
+    description: "Cleaned Bronze team-seasons with seed-standardized franchise names and harmonized lineouts_lost."
     columns:
       - name: competition
         tests:

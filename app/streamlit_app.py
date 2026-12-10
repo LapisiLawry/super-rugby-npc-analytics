@@ -1,4 +1,4 @@
-"""Super Rugby & NPC Analytics Engineering Dashboard (9 Tabs)."""
+"""Super Rugby & NPC Analytics Engineering Dashboard (10 Tabs)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,9 @@ import streamlit as st
 from rugby_platform.analytics import (
     build_archetypes,
     build_era_adjusted_features,
+    build_npc_sr_translation,
     build_ratings,
+    build_role_profiles,
     load_warehouse_frames,
     player_directory,
 )
@@ -29,20 +31,15 @@ from ui.tabs import (
     tab_player,
     tab_rankings,
     tab_similarity,
+    tab_social_studio,
 )
 
 
 def _apply_streamlit_secrets() -> None:
-    """Propagate optional Streamlit Cloud secrets into env vars without failing if absent."""
     try:
         for key in (
-            "RUGBY_STORAGE_BACKEND",
-            "RUGBY_BUCKET",
-            "RUGBY_S3_ENDPOINT_URL",
-            "RUGBY_S3_PREFIX",
-            "AWS_ACCESS_KEY_ID",
-            "AWS_SECRET_ACCESS_KEY",
-            "AWS_DEFAULT_REGION",
+            "RUGBY_STORAGE_BACKEND", "RUGBY_BUCKET", "RUGBY_S3_ENDPOINT_URL",
+            "RUGBY_S3_PREFIX", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_DEFAULT_REGION",
         ):
             if key in st.secrets and not os.getenv(key):
                 os.environ[key] = str(st.secrets[key])
@@ -51,7 +48,6 @@ def _apply_streamlit_secrets() -> None:
 
 
 def _ensure_warehouse() -> tuple[Path, str]:
-    """Ensure Gold DuckDB exists; return `(db_path, mode_label)`."""
     _apply_streamlit_secrets()
     db_path = get_db_path()
     if db_path.exists():
@@ -61,8 +57,7 @@ def _ensure_warehouse() -> tuple[Path, str]:
     backend = os.getenv("RUGBY_STORAGE_BACKEND", "local").strip().lower()
     if backend == "s3" and os.getenv("RUGBY_BUCKET"):
         cache_raw = Path("/tmp/rugby_opta_cache")
-        storage = get_storage_backend(raw_dir=cache_raw, parquet_dir=parquet_dir)
-        files = storage.sync_raw_to_local(cache_raw)
+        files = get_storage_backend(raw_dir=cache_raw, parquet_dir=parquet_dir).sync_raw_to_local(cache_raw)
         if files:
             build_all(raw_dir=cache_raw, db_path=db_path, parquet_dir=parquet_dir, simulate=True)
             return db_path, "Private Cloud Bucket (S3/R2)"
@@ -84,7 +79,7 @@ def _load_frames(db_path_str: str, mtime: float) -> dict:
     return load_warehouse_frames(Path(db_path_str))
 
 
-@st.cache_data(show_spinner="Adjusting every season for era...")
+@st.cache_data(show_spinner="Adjusting every season for era & body frame...")
 def _cached_features(_df, min_mins: int, signature: str):
     return build_era_adjusted_features(_df, min_mins)
 
@@ -104,6 +99,16 @@ def _cached_ratings(_df, min_mins: int, signature: str):
     return build_ratings(_df, min_mins)
 
 
+@st.cache_data(show_spinner=False)
+def _cached_roles(_df, min_mins: int, signature: str):
+    return build_role_profiles(_df, min_mins)
+
+
+@st.cache_data(show_spinner=False)
+def _cached_translation(_df, min_mins: int, signature: str):
+    return build_npc_sr_translation(_df, min_mins)
+
+
 def main() -> None:
     st.set_page_config(page_title="Super Rugby & NPC Analytics Platform", layout="wide", initial_sidebar_state="expanded")
     st.title("Super Rugby & NPC Analytics Engineering Platform")
@@ -112,56 +117,74 @@ def main() -> None:
     mtime = os.path.getmtime(db_path)
     frames = _load_frames(str(db_path), mtime)
     df = frames["df"]
-    health = frames["health"]
-    evolution = frames["evolution"]
-    dq_dims = frames["dq_dims"]
-    dq_checks = frames["dq_checks"]
-    dq_anomalies = frames["dq_anomalies"]
-
     signature = f"{db_path.name}:{mtime}:{len(df)}"
+
     with st.sidebar:
         st.header("Warehouse & Settings")
         st.info(f"Source: **{mode_label}**")
         st.success(f"Loaded **{len(df):,}** Gold player-seasons for **{df['player_id'].nunique():,}** players.")
         min_mins = st.slider("Minimum qualifying minutes", 80, 600, 300, 20)
         with st.expander("Seasons loaded"):
-            st.dataframe(health[["Competition", "Season", "Player rows", "Stat fields", "Status"]], hide_index=True)
+            st.dataframe(frames["health"][["Competition", "Season", "Player rows", "Stat fields", "Status"]], hide_index=True)
 
     feat_df = _cached_features(df, min_mins, f"{signature}:{min_mins}")
     arch = _cached_archetypes(df, feat_df, f"{signature}:{min_mins}")
     directory = _cached_directory(df, signature)
-    df = df.join(_cached_ratings(df, min_mins, f"{signature}:{min_mins}"))
+
+    # Fast path: use materialized Gold ratings/roles/translation when min_mins == 300 & tables exist
+    mat_r = frames.get("mat_ratings", None)
+    mat_roles = frames.get("mat_roles", None)
+    mat_trans = frames.get("mat_translation", None)
+    if min_mins == 300 and mat_r is not None and not mat_r.empty and len(mat_r) == len(df):
+        ratings = mat_r.set_index("row_id").reindex(df["row_id"]).reset_index(drop=True)
+        ratings.index = df.index
+    else:
+        ratings = _cached_ratings(df, min_mins, f"{signature}:{min_mins}")
+
+    if min_mins == 300 and mat_roles is not None and not mat_roles.empty and len(mat_roles) == len(df):
+        role_df = mat_roles.set_index("row_id").reindex(df["row_id"]).reset_index(drop=True)
+        role_df.index = df.index
+    else:
+        role_df = _cached_roles(df, min_mins, f"{signature}:{min_mins}")
+
+    trans_df = mat_trans if (min_mins == 300 and mat_trans is not None and not mat_trans.empty) else _cached_translation(df, min_mins, f"{signature}:{min_mins}")
+    df = df.join(ratings)
 
     tabs = st.tabs([
-        "Leaderboard",
-        "Rankings",
-        "Player Lookup",
-        "Graph Explorer",
+        "Scout Dossier",
+        "Social Card Studio",
         "Cross-Era Similarity",
         "All-Time Similarity",
+        "Leaderboard",
+        "Rankings & Teams",
+        "Graph Explorer",
         "Career Trajectory",
         "Roles & Legends",
         "Data Quality & Pipeline",
     ])
     with tabs[0]:
-        tab_leaderboard(df, min_mins)
-    with tabs[1]:
-        tab_rankings(df, min_mins)
-    with tabs[2]:
         row, other, cohort = player_picker(df, directory)
-        tab_player(df, feat_df, arch, min_mins, row, other, cohort)
+        tab_player(df, feat_df, arch, role_df, trans_df, min_mins, row, other, cohort)
+    with tabs[1]:
+        tab_social_studio(df, feat_df, role_df, directory, min_mins, row)
+    with tabs[2]:
+        tab_similarity(df, feat_df, directory, min_mins)
     with tabs[3]:
-        tab_graph(df, arch, directory, min_mins)
-    with tabs[4]:
-        tab_similarity(df, feat_df, min_mins, row)
-    with tabs[5]:
         tab_all_time(df, feat_df, arch, directory, min_mins, f"{signature}:{min_mins}")
+    with tabs[4]:
+        tab_leaderboard(df, min_mins)
+    with tabs[5]:
+        tab_rankings(df, frames["team_seasons"], min_mins)
     with tabs[6]:
-        tab_career(df, directory, min_mins, arch)
+        tab_graph(df, arch, directory, min_mins)
     with tabs[7]:
-        tab_legends(df, feat_df, arch, directory, min_mins)
+        tab_career(df, frames["careers"], directory, min_mins, arch)
     with tabs[8]:
-        tab_data_quality(dq_dims, dq_checks, dq_anomalies, evolution, health)
+        tab_legends(df, feat_df, arch, directory, min_mins)
+    with tabs[9]:
+        tab_data_quality(
+            frames["dq_dims"], frames["dq_checks"], frames["dq_anomalies"], frames["evolution"], frames["health"]
+        )
 
 
 if __name__ == "__main__":

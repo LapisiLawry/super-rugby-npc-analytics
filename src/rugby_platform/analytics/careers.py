@@ -7,9 +7,15 @@ import pandas as pd
 
 from rugby_platform.analytics.archetypes import short_arch
 from rugby_platform.analytics.percentiles import rank_text
-from rugby_platform.analytics.similarity import explain_match, position_weights, rank_matches
+from rugby_platform.analytics.similarity import (
+    explain_match,
+    match_strength_band,
+    position_weights,
+    rank_matches,
+)
 from rugby_platform.config import (
     ARCHETYPES,
+    ERA_BANDS,
     LOWER_IS_BETTER,
     RATE_OR_PCT_STATS,
     SIMILARITY_CORE_FEATURES,
@@ -25,11 +31,6 @@ CAREER_SECTIONS = {
     "Breakdown": ["turnovers_won", "tackle_turnover", "ruck_arrival_attack", "ruck_arrival_defence"],
     "Set Piece": ["lineout_actions"],
 }
-CAREER_ERAS = [
-    ("Career centred before 2016", 0, 2015.999),
-    ("Career centred 2016–2021", 2016, 2021.999),
-    ("Career centred 2022+", 2022, 3000),
-]
 
 
 def career_seasons(df: pd.DataFrame, scope: str, min_mins: int) -> tuple[pd.DataFrame, pd.Series]:
@@ -60,6 +61,8 @@ def build_career_table(
         "seasons": grouped["row_id"].nunique(),
         "total_games": grouped["total_games"].sum(),
         "minutes_played_total": grouped["minutes_played_total"].sum(),
+        "height_cm": grouped["height_cm"].last(),
+        "weight_kg": grouped["weight_kg"].last(),
     })
     by_pos = base.groupby(["player_id", "pos_group"])["minutes_played_total"].sum().reset_index()
     by_pos = by_pos.sort_values("minutes_played_total", ascending=False).drop_duplicates("player_id").set_index("player_id")
@@ -112,7 +115,8 @@ def career_vector(career: pd.DataFrame, profile: pd.DataFrame, position: int) ->
 def find_similar_careers(
     career: pd.DataFrame, profile: pd.DataFrame, vec: dict[str, float], pos_group: str, *,
     exclude: str | None = None, min_career: int = 1500, same_role: bool = True,
-    p80_weight: float = 0.8, band: tuple[float, float] | None = None, top_n: int = 25,
+    p80_weight: float = 0.8, body_weight: float = 0.15, style_only: bool = False,
+    band: tuple[float, float] | None = None, top_n: int = 25,
 ) -> pd.DataFrame:
     features = list(SIMILARITY_CORE_FEATURES)
     mask = career["minutes_played_total"] >= min_career
@@ -123,12 +127,18 @@ def find_similar_careers(
     if band:
         mask &= career["mid_year"].between(band[0], band[1])
     weights = position_weights(pos_group, features)
-    ranked, col_of, gaps = rank_matches(career, profile, vec, features, weights, mask, p80_weight, across_positions=not same_role)
+    ranked, col_of, gaps = rank_matches(
+        career, profile, vec, features, weights, mask, p80_weight,
+        across_positions=not same_role, body_weight=body_weight, style_only=style_only,
+    )
     if ranked.empty:
         return pd.DataFrame()
+    all_sims = np.sort(ranked["similarity"].to_numpy(dtype=float))
     ranked = ranked.assign(_pos=np.arange(len(ranked))).sort_values("similarity", ascending=False).head(top_n)
     rows = []
     for idx, cand in ranked.iterrows():
+        sim = round(float(cand["similarity"]), 1)
+        mpct = float((np.searchsorted(all_sims, sim, "left") + np.searchsorted(all_sims, sim, "right")) / 2 / len(all_sims) * 100)
         cand_pct = {f: profile.at[idx, f"{f}__p80_pct"] for f in features}
         why, diff = explain_match(cand, cand_pct, vec, gaps[int(cand["_pos"])], col_of, weights)
         role = cand.get("primary_role")
@@ -136,7 +146,8 @@ def find_similar_careers(
             "Player": cand["player_name"], "Career": f"{int(cand['first'])}–{int(cand['last'])}", "Team": cand["team_name"],
             "Position": cand["pos_group"], "Role": short_arch(role) if isinstance(role, str) else "",
             "Seasons": int(cand["seasons"]), "Games": int(cand["total_games"]), "Minutes": int(cand["minutes_played_total"]),
-            "Similarity %": round(float(cand["similarity"]), 1), "Stats Compared": int(cand["stats_used"]),
+            "Match Strength": match_strength_band(mpct, sim),
+            "Similarity %": sim, "Stats Compared": int(cand["stats_used"]),
             "Closest On (Them vs Target: career per 80, percentile)": why, "Biggest Gap": diff, "player_id": cand["player_id"],
         })
     return pd.DataFrame(rows)
@@ -163,3 +174,6 @@ def career_rows(career: pd.DataFrame, profile: pd.DataFrame, position: int, pool
                 "rank_total": "" if rate else rank_text(total_pool, row[stat], lower, in_pool),
             })
     return out
+
+
+CAREER_ERAS = [("Career centred " + lbl, lo, hi + 0.999) for lbl, lo, hi in ERA_BANDS]

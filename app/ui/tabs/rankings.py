@@ -1,4 +1,4 @@
-"""Tab 2: Impact Rating Rankings & Average Radar."""
+"""Tab 6: Impact Rating Rankings, Average Radar & Gold Team Efficiency Mart."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from ui.tables import clickable_table, pct_col, rank_col, season_label, show_cha
 
 RANKING_POSITIONS = [
     "All Positions", "Prop", "Hooker", "Lock", "Loose Forward",
-    "Halfback", "First Five", "Midfield", "Outside Back", "Full Back", "Wing",
+    "Halfback", "First Five", "Midfield", "Wing", "Full Back", "Outside Back",
 ]
 RANKING_AVERAGES = {"His position": "Position", "Whole competition": "Whole Comp"}
 
@@ -51,13 +51,10 @@ def average_radar(df: pd.DataFrame, row: pd.Series, average: str, min_mins: int)
         show_chart(radar_figure([(f"{row['player_name']} {season_label(row)}", player), (label, typical)], spokes))
     with right:
         show_table(pd.DataFrame(table))
-    note = "Further out is better on every spoke, and the scale is percentile. Percentile compares him with the same group as the average."
-    if skipped:
-        note += f" Not recorded that season: {', '.join(skipped)}."
-    st.caption(note)
 
 
-def tab_rankings(df: pd.DataFrame, min_mins: int) -> None:
+def tab_rankings(df: pd.DataFrame, team_seasons: pd.DataFrame, min_mins: int) -> None:
+    view_mode = st.radio("View", ["Player Impact Ratings", "Team Efficiency (Gold Mart)"], horizontal=True, key="rk_mode")
     c1, c2, c3 = st.columns(3)
     comp = c1.selectbox("Competition", ["Super Rugby", "NPC"], key="rk_comp")
     years = sorted(df[df["competition"] == comp]["year"].unique(), reverse=True)
@@ -65,6 +62,27 @@ def tab_rankings(df: pd.DataFrame, min_mins: int) -> None:
         st.info("No seasons loaded for this competition.")
         return
     year = c2.selectbox("Season (actual year)", years, key="rk_yr")
+
+    if view_mode.startswith("Team"):
+        if team_seasons.empty:
+            st.info("Team season mart not found.")
+            return
+        ts = team_seasons[(team_seasons["competition"] == comp) & (team_seasons["year"] == year)].sort_values("scoring_rank")
+        show_table(
+            ts[["scoring_rank", "team_name", "total_games", "points", "tries", "metres_per_carry",
+                "tackle_pct", "ruck_retention_pct", "lineout_success_pct", "scrum_success_pct"]].rename(
+                columns={
+                    "scoring_rank": "Rank", "team_name": "Team", "total_games": "Games",
+                    "points": "Points", "tries": "Tries", "metres_per_carry": "m/Carry",
+                    "tackle_pct": "Tackle %", "ruck_retention_pct": "Ruck %",
+                    "lineout_success_pct": "Lineout %", "scrum_success_pct": "Scrum %",
+                }
+            ),
+            {"Rank": rank_col("Rank")},
+            height=460,
+        )
+        return
+
     position = c3.selectbox("Position", RANKING_POSITIONS, key="rk_pos")
     rated = df[(df["competition"] == comp) & (df["year"] == year) & df["rating_qualified"].fillna(False)]
     if position in ("Full Back", "Wing"):
@@ -83,6 +101,7 @@ def tab_rankings(df: pd.DataFrame, min_mins: int) -> None:
         "Games": rated["total_games"].astype(int),
         "Mins": rated["minutes_played_total"].astype(int),
         "Impact Rating": rated["impact_rating"].round(1),
+        "Role %ile": rated["rating_pct"].round(0),
         "Per 80": rated["rating_per80"].round(1),
         "Season Total": rated["rating_total"].round(1),
         "Team Value %": rated["team_value_share"].round(1),
@@ -95,10 +114,7 @@ def tab_rankings(df: pd.DataFrame, min_mins: int) -> None:
         "Team Value %": pct_col("Team Value %"),
     }
     clicked = clickable_table(view, config, f"rk_table_{comp}_{year}_{position}", min(38 + 35 * len(view), 490))
-    st.caption(
-        f"Click a player to see his radar. Players with at least {min_mins} minutes. "
-        "Ratings are measured within each position, so with All Positions a 70 means the same standing at any position."
-    )
+    st.caption(f"Click a player to see his radar. Players with at least {min_mins} minutes.")
     row = rated.iloc[clicked if clicked is not None and clicked < len(rated) else 0]
     st.markdown(f"#### {row['player_name']} against the average")
     average = st.radio("Average of", list(RANKING_AVERAGES), horizontal=True, key="rk_avg")
