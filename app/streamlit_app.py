@@ -28,6 +28,7 @@ from ui.tabs import (
     tab_graph,
     tab_leaderboard,
     tab_legends,
+    tab_ones_to_watch,
     tab_player,
     tab_rankings,
     tab_similarity,
@@ -179,6 +180,11 @@ def main() -> None:
         row, other, cohort = player_picker(df, directory)
         tab_player(df, feat_df, arch, role_df, trans_df, min_mins, row, other, cohort)
 
+    dossier_page = st.Page(_page_dossier, title="Scout Dossier", url_path="dossier", default=True)
+
+    def _page_otw() -> None:
+        tab_ones_to_watch(df, feat_df, role_df, arch, directory, min_mins, dossier_page=dossier_page)
+
     def _page_studio() -> None:
         tab_social_studio(df, feat_df, role_df, directory, min_mins)
 
@@ -208,7 +214,8 @@ def main() -> None:
 
     pages = {
         "Scout": [
-            st.Page(_page_dossier, title="Scout Dossier", url_path="dossier", default=True),
+            dossier_page,
+            st.Page(_page_otw, title="Ones To Watch XV", url_path="ones-to-watch"),
             st.Page(_page_studio, title="Social Card Studio", url_path="studio"),
         ],
         "Compare": [

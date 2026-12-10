@@ -42,6 +42,13 @@ def season_options(df: pd.DataFrame, pid: str) -> tuple[list[str], dict[str, str
 
 
 def player_picker(df: pd.DataFrame, directory: pd.DataFrame) -> tuple[pd.Series, pd.Series | None, str]:
+    jump_rid = st.session_state.pop("otw_jump_row_id", None)
+    if jump_rid and jump_rid in set(df["row_id"]):
+        jump_pid = df.loc[df["row_id"] == jump_rid, "player_id"].iloc[0]
+        jump_lbl = directory.loc[directory["player_id"] == jump_pid, "label"].iloc[0]
+        st.session_state["pl_player"] = jump_lbl
+        st.session_state[f"pl_season_{jump_pid}"] = jump_rid
+
     labels = directory["label"].tolist()
     default = directory.index[directory["player_name"] == "Hunter Rice"]
     if len(default) == 0:

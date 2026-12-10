@@ -1,0 +1,198 @@
+"""Silver Fern Almanac pitch CSS and right-hand Ones To Watch player card renderer."""
+
+from __future__ import annotations
+
+import html
+
+import numpy as np
+import pandas as pd
+
+from rugby_platform.analytics import rating_ranks, rating_tier
+from rugby_platform.config import POSITION_AREA_WEIGHTS, POSITION_PLURALS, RATING_AREAS
+from ui.tables import TOOLTIP_CSS, bar_colour, tip
+from ui.theme import (
+    ALERT,
+    CANVAS,
+    FONT_DISPLAY,
+    FONT_MONO,
+    HAIRLINE,
+    INK,
+    LINEN,
+    MUTED,
+    OCHRE,
+    POUNAMU,
+    SLATE_BLUE,
+    SURFACE,
+    club_colour,
+)
+
+PITCH_CSS = f"""
+<style>
+.st-key-rugby-pitch {{
+  background: repeating-linear-gradient(
+    to bottom,
+    #1B4332 0px, #1B4332 48px,
+    #1F4B38 48px, #1F4B38 96px
+  );
+  border: 2px solid #161618;
+  border-radius: 6px;
+  padding: 18px 14px 22px;
+  position: relative;
+  box-shadow: inset 0 0 0 2px rgba(244, 241, 234, 0.22);
+}}
+.st-key-rugby-pitch button {{
+  border-radius: 4px !important;
+  font-family: {FONT_MONO} !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  padding: 6px 4px !important;
+  min-height: 44px !important;
+  transition: transform 0.1s ease;
+}}
+.st-key-rugby-pitch button:hover {{
+  transform: translateY(-1px);
+}}
+.st-key-rugby-pitch button[kind="secondary"] {{
+  background-color: {CANVAS} !important;
+  color: {INK} !important;
+  border: 1px solid {INK} !important;
+}}
+.st-key-rugby-pitch button[kind="primary"] {{
+  background-color: #161618 !important;
+  color: {CANVAS} !important;
+  border: 2px solid #F4F1EA !important;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+}}
+.st-key-otw_pos_8, .st-key-otw_pos_15 {{
+  margin-top: 14px;
+}}
+.st-key-otw-lists button {{
+  justify-content: flex-start !important;
+  text-align: left !important;
+  font-family: "DM Sans", sans-serif !important;
+  font-size: 13px !important;
+  padding: 7px 10px !important;
+  min-height: 36px !important;
+  border-radius: 3px !important;
+}}
+.st-key-otw-lists button[kind="secondary"] {{
+  background-color: {SURFACE} !important;
+  color: {INK} !important;
+  border: 1px solid {HAIRLINE} !important;
+}}
+.st-key-otw-lists button[kind="primary"] {{
+  background-color: #161618 !important;
+  color: {CANVAS} !important;
+  border: 1px solid #161618 !important;
+}}
+</style>
+"""
+
+
+def otw_player_card_html(
+    df: pd.DataFrame,
+    row: pd.Series,
+    dossier: dict,
+    narrative: str,
+    otw_meta: dict | None = None,
+) -> str:
+    """Compact Silver Fern Almanac player card with tags, Ovr, Strengths/Weaknesses, and Verdict."""
+    club = club_colour(row.get("team_name"))
+    imp = float(row.get("impact_rating", 50) or 50)
+    p80 = float(row.get("rating_per80", 50) or 50)
+    pct_val = row.get("rating_pct", np.nan)
+    tier, _ = rating_tier(imp)
+    badge_bg = POUNAMU if imp >= 72 else SLATE_BLUE if imp >= 58 else INK if imp >= 44 else ALERT
+    (pos_rank, pos_n), _ = rating_ranks(df, row)
+    pos_plural = POSITION_PLURALS.get(row.get("rating_group") or row["pos_group"], "players")
+    rank_str = (
+        f"#{pos_rank} of {pos_n} {pos_plural}"
+        + (f" ({pct_val:.0f}th %ile)" if pd.notna(pct_val) else "")
+        if bool(row.get("rating_qualified"))
+        else f"Low-Min Per-80: {p80:.0f} ({int(row['minutes_played_total'])}m)"
+    )
+
+    h_s = f"{row['height_cm']:.0f}cm" if pd.notna(row.get("height_cm")) else "-"
+    w_s = f"{row['weight_kg']:.0f}kg" if pd.notna(row.get("weight_kg")) else "-"
+    bio_html = f"{h_s}/{w_s}"
+    if bool(row.get("biometrics_reconciled")):
+        rh = f"{row['height_cm_raw']:.0f}cm" if pd.notna(row.get("height_cm_raw")) else "-"
+        rw = f"{row['weight_kg_raw']:.0f}kg" if pd.notna(row.get("weight_kg_raw")) else "-"
+        bio_html = f"<span class='hv'>{h_s}/{w_s}*{tip(f'Reconciled from {rh}/{rw}')}</span>"
+    age_s = f"{row['age']:.1f}y" if pd.notna(row.get("age")) else "-"
+
+    freak = str(dossier.get("freak_tag") or "").strip()
+    ptype = str(dossier.get("player_type_tag") or "").strip()
+    pills = []
+    if freak:
+        pills.append(f"<span class='oc-freak'>{html.escape(freak.upper())}</span>")
+    if ptype:
+        pills.append(f"<span class='oc-type'>{html.escape(ptype.upper())}</span>")
+    if otw_meta and otw_meta.get("otw_reason"):
+        pills.append(f"<span class='oc-otw'>OTW · {html.escape(str(otw_meta['otw_reason']).upper())}</span>")
+
+    weights = POSITION_AREA_WEIGHTS.get(row.get("rating_group") or row["pos_group"], {})
+    bars = []
+    for area in sorted(RATING_AREAS, key=lambda a: -weights.get(a, 0)):
+        pct = row.get(f"area_{area}", np.nan)
+        if weights.get(area, 0) == 0 or pd.isna(pct):
+            continue
+        bars.append(
+            f"<div class='oc-ra'><span class='oc-rl'>{area}</span>"
+            f"<span class='oc-rt'><span class='oc-rf' style='width:{max(pct, 2):.0f}%;background:{bar_colour(pct)}'></span></span>"
+            f"<span class='oc-rn'>{pct:.0f}</span></div>"
+        )
+
+    strengths_html = "".join(
+        f"<div class='oc-item'><span style='color:{POUNAMU};font-weight:600'>{html.escape(s['label'])}</span>"
+        f"<span class='oc-num'>{s['value']:.2f}/80 · {s['pct']:.0f}th</span></div>"
+        for s in (dossier.get("strengths") or [])[:3]
+    ) or "<div class='oc-muted'>Under minimum event sample for strengths.</div>"
+
+    weak_html = "".join(
+        f"<div class='oc-item'><span style='color:{ALERT};font-weight:600'>{html.escape(w['label'])}</span>"
+        f"<span class='oc-num'>{w['value']:.1f}% · {w['pct']:.0f}th</span></div>"
+        for w in (dossier.get("weaknesses") or [])[:2]
+    ) or "<div class='oc-muted'>No rate watch-outs &lt;= 35th %ile.</div>"
+
+    return (
+        f"<style>.oc-card{{background:{SURFACE};border-left:4px solid {club};border-top:1px solid {HAIRLINE};"
+        f"border-bottom:1px solid {HAIRLINE};padding:16px 18px}}"
+        f".oc-kick{{font-size:10px;font-weight:700;letter-spacing:.08em;color:{club};text-transform:uppercase}}"
+        f".oc-name{{font-family:{FONT_DISPLAY};font-size:34px;line-height:1.05;color:{INK};margin:2px 0 6px}}"
+        f".oc-pills{{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}}"
+        f".oc-freak{{background:{POUNAMU};color:{CANVAS};font-family:{FONT_MONO};font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px}}"
+        f".oc-type{{border:1px solid {club};color:{club};font-family:{FONT_MONO};font-size:10px;font-weight:600;padding:2px 7px;border-radius:3px}}"
+        f".oc-otw{{background:{OCHRE};color:{CANVAS};font-family:{FONT_MONO};font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px}}"
+        f".oc-ovr{{display:flex;align-items:center;gap:14px;padding:10px 0;border-top:1px solid {HAIRLINE};border-bottom:1px solid {HAIRLINE}}}"
+        f".oc-score{{font-family:{FONT_MONO};font-size:32px;font-weight:700;color:{CANVAS};padding:6px 12px;border-radius:3px;line-height:1}}"
+        f".oc-meta{{font-family:{FONT_MONO};font-size:11px;color:{MUTED};line-height:1.45}}"
+        f".oc-bars{{padding:10px 0;border-bottom:1px solid {HAIRLINE}}}"
+        f".oc-ra{{display:flex;align-items:center;gap:8px;font-size:11px;margin:3px 0}}"
+        f".oc-rl{{width:94px;color:{INK}}}.oc-rt{{flex:1;height:6px;background:{LINEN};border-radius:2px;display:block}}"
+        f".oc-rf{{display:block;height:6px;border-radius:2px}}.oc-rn{{width:24px;text-align:right;font-family:{FONT_MONO};color:{INK}}}"
+        f".oc-sw{{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:10px 0;border-bottom:1px solid {HAIRLINE}}}"
+        f".oc-h{{font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:{MUTED};margin-bottom:5px}}"
+        f".oc-item{{display:flex;justify-content:space-between;gap:6px;font-size:11px;margin-bottom:3px}}"
+        f".oc-num{{font-family:{FONT_MONO};color:{MUTED};white-space:nowrap}}"
+        f".oc-muted{{font-size:11px;color:{MUTED}}}"
+        f".oc-verdict{{padding-top:10px;font-size:13px;line-height:1.5;color:{INK}}}"
+        + TOOLTIP_CSS
+        + "</style>"
+        f"<div class='oc-card'>"
+        f"<div class='oc-kick'>{int(row['year'])} {html.escape(str(row['competition']).upper())} · {html.escape(str(row['team_name']).upper())} · {html.escape(str(row['pos_group']).upper())}</div>"
+        f"<div class='oc-name'>{html.escape(str(row['player_name']))}</div>"
+        f"<div class='oc-pills'>{''.join(pills)}</div>"
+        f"<div class='oc-ovr'>"
+        f"<div class='oc-score' style='background:{badge_bg}'>{imp:.0f}</div>"
+        f"<div class='oc-meta'><strong style='color:{INK}'>{html.escape(tier)}</strong> · {html.escape(rank_str)}<br>"
+        f"Per-80: {p80:.0f} · {age_s} · {bio_html} · {int(row['total_games'])} gms · {int(row['minutes_played_total'])} mins</div>"
+        f"</div>"
+        f"<div class='oc-bars'><div class='oc-h'>Position Rating Areas</div>{''.join(bars)}</div>"
+        f"<div class='oc-sw'>"
+        f"<div><div class='oc-h'>Strengths</div>{strengths_html}</div>"
+        f"<div><div class='oc-h'>Watch-Outs</div>{weak_html}</div>"
+        f"</div>"
+        f"<div class='oc-verdict'><div class='oc-h'>Scout Verdict</div>{html.escape(narrative)}</div>"
+        f"</div>"
+    )

@@ -15,12 +15,14 @@ from rugby_platform.analytics import (  # noqa: E402
     build_era_adjusted_features,
     build_ratings,
     build_role_profiles,
+    build_scout_narrative,
     load_warehouse_frames,
     scout_summary,
     scouting_rows,
 )
 from ui.cards import mirrored_html, player_masthead_html, rating_card, scout_ledger_html, scouting_html  # noqa: E402
 from ui.charts import radar_figure, venn_figure  # noqa: E402
+from ui.otw_card import otw_player_card_html  # noqa: E402
 from ui.theme import POUNAMU, club_colour, register_plotly_template  # noqa: E402
 
 
@@ -52,6 +54,11 @@ def test_almanac_theme_cards_and_charts(synthetic_warehouse: dict[str, Path]) ->
 
     dossier_freak = dict(dossier, freak_tag="Analytical Freak")
     assert "ANALYTICAL FREAK" in player_masthead_html(row_a, dossier_freak)
+
+    narrative = build_scout_narrative(row_a, dossier)
+    otw_html = otw_player_card_html(df, row_a, dossier, narrative, {"otw_reason": "U23 Breakout"})
+    assert "Scout Verdict" in otw_html
+    assert "OTW · U23 BREAKOUT" in otw_html
 
     ledger = scout_ledger_html(dossier)
     assert "Standout Strengths" in ledger

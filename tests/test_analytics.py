@@ -12,8 +12,11 @@ from rugby_platform.analytics import (
     build_career_table,
     build_era_adjusted_features,
     build_npc_sr_translation,
+    build_otw_board,
     build_ratings,
     build_role_profiles,
+    build_scout_narrative,
+    filter_jersey_pool,
     find_similar,
     find_similar_careers,
     first_since_records,
@@ -28,6 +31,39 @@ from rugby_platform.analytics import (
     target_vector,
 )
 from rugby_platform.config import ARCHETYPES, HOOKER_ONLY_STATS, SIMILARITY_CORE_FEATURES
+
+
+def test_ones_to_watch_xv_engine(synthetic_warehouse: dict[str, Path]) -> None:
+    frames = load_warehouse_frames(synthetic_warehouse["db_path"])
+    df = frames["df"]
+    min_mins = 200
+    feat_df = build_era_adjusted_features(df, min_mins=min_mins)
+    df = df.join(build_ratings(df, min_mins=min_mins))
+    role_df = build_role_profiles(df, min_mins=min_mins)
+    arch = build_archetypes(df, feat_df)
+
+    sr_latest = int(df[df["competition"] == "Super Rugby"]["year"].max())
+    season_sr = df[(df["competition"] == "Super Rugby") & (df["year"] == sr_latest)]
+    for jersey in range(1, 16):
+        pool, _ = filter_jersey_pool(season_sr, jersey, arch=arch)
+        assert not pool.empty, f"Empty pool for jersey {jersey}"
+
+    board = build_otw_board(
+        df, feat_df, role_df, arch, competition="Super Rugby", year=sr_latest, jersey=8, min_mins=min_mins, top_n=5
+    )
+    top_ids = {p["player_id"] for p in board["top_performers"]}
+    otw_ids = {p["player_id"] for p in board["ones_to_watch"]}
+    assert top_ids.isdisjoint(otw_ids)
+    assert board["top_performers"]
+    assert board["ones_to_watch"]
+    assert all(p.get("otw_reason") for p in board["ones_to_watch"])
+
+    sample = board["ones_to_watch"][0]
+    row = df[df["row_id"] == sample["row_id"]].iloc[0]
+    dossier = scout_summary(df, feat_df, role_df, row, min_mins=min_mins)
+    narrative = build_scout_narrative(row, dossier, sample)
+    assert len(narrative.split(".")) >= 3
+    assert "\u2014" not in narrative
 
 
 def test_ratings_archetypes_roles_and_similarity_properties(synthetic_warehouse: dict[str, Path]) -> None:

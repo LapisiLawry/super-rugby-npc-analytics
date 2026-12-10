@@ -6,6 +6,7 @@ from ui.tabs.data_quality import tab_data_quality
 from ui.tabs.graph_explorer import tab_graph
 from ui.tabs.leaderboard import tab_leaderboard
 from ui.tabs.legends import tab_legends
+from ui.tabs.ones_to_watch import tab_ones_to_watch
 from ui.tabs.player_lookup import player_picker, tab_player
 from ui.tabs.rankings import tab_rankings
 from ui.tabs.similarity import tab_similarity
@@ -19,6 +20,7 @@ __all__ = [
     "tab_graph",
     "tab_leaderboard",
     "tab_legends",
+    "tab_ones_to_watch",
     "tab_player",
     "tab_rankings",
     "tab_similarity",

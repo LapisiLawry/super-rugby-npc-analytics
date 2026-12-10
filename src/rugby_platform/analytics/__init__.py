@@ -18,6 +18,12 @@ from rugby_platform.analytics.insights import (
     scout_summary,
 )
 from rugby_platform.analytics.loader import load_warehouse_frames, player_directory
+from rugby_platform.analytics.otw import (
+    XV_POSITIONS,
+    build_otw_board,
+    build_scout_narrative,
+    filter_jersey_pool,
+)
 from rugby_platform.analytics.percentiles import (
     cohort_name,
     cohort_pool,
@@ -56,13 +62,16 @@ __all__ = [
     "CAREER_SECTIONS",
     "FEATURE_SUFFIXES",
     "RATING_TIERS",
+    "XV_POSITIONS",
     "best_by_era",
     "build_archetypes",
     "build_career_table",
     "build_era_adjusted_features",
     "build_npc_sr_translation",
+    "build_otw_board",
     "build_ratings",
     "build_role_profiles",
+    "build_scout_narrative",
     "career_rows",
     "career_seasons",
     "career_vector",
@@ -70,6 +79,7 @@ __all__ = [
     "cohort_pool",
     "compute_season_rankings_and_percentiles",
     "explain_match",
+    "filter_jersey_pool",
     "find_similar",
     "find_similar_careers",
     "first_since_records",
