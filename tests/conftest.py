@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from rugby_platform.cli import build_all
-from rugby_platform.synthetic import generate_synthetic_dataset
+from rugby_platform.pipeline.synthetic import generate_synthetic_dataset
 
 
 @pytest.fixture(scope="session")

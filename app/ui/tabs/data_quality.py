@@ -6,7 +6,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from ui.components import show_chart, show_table
+from ui.tables import show_chart, show_table
 
 
 def tab_data_quality(

@@ -1,0 +1,204 @@
+"""Tab 3: Player Lookup, Scouting Report, and Head-to-Head Comparison."""
+
+from __future__ import annotations
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from rugby_platform.analytics import (
+    cohort_pool,
+    compute_season_rankings_and_percentiles,
+    find_similar,
+    radar_percentile,
+    scouting_rows,
+    short_arch,
+    target_vector,
+)
+from rugby_platform.config import (
+    ALL_TRACKED_STATS,
+    ARCHETYPES,
+    RADAR_STATS,
+    RATING_PER80_SHARE,
+    SCOUT_SECTIONS,
+    SIMILARITY_CORE_FEATURES,
+    STAT_LABELS,
+)
+from ui.cards import mirrored_html, rating_card, scouting_html
+from ui.charts import radar_figure
+from ui.tables import rank_col, season_label, show_chart, show_table
+
+
+def season_options(df: pd.DataFrame, pid: str) -> tuple[list[str], dict[str, str]]:
+    career = df[df["player_id"] == pid].sort_values(["year", "competition"], ascending=[False, False])
+    names = {r["row_id"]: f"{season_label(r)} · {r['team_name']}" for _, r in career.iterrows()}
+    return career["row_id"].tolist(), names
+
+
+def player_picker(df: pd.DataFrame, directory: pd.DataFrame) -> tuple[pd.Series, pd.Series | None, str]:
+    labels = directory["label"].tolist()
+    default = directory.index[directory["player_name"] == "Peter Lakai"]
+    c1, c2, c3 = st.columns([2.4, 1.4, 1.0])
+    pick = c1.selectbox(
+        "Search player", labels, index=int(default[0]) if len(default) else 0, key="pl_player",
+        help="Every Opta spelling of a name is included, so searching Dan Carter finds Daniel Carter.",
+    )
+    pid = directory.loc[directory["label"] == pick, "player_id"].iloc[0]
+    options, names = season_options(df, pid)
+    row_id = c2.selectbox("Season", options, format_func=names.get, key=f"pl_season_{pid}")
+    cohort = c3.radio("Percentiles against", ["Position", "Forwards/Backs", "Whole Comp"], key="pl_cohort")
+    row = df[df["row_id"] == row_id].iloc[0]
+
+    c1, c2, _ = st.columns([2.4, 1.4, 1.0])
+    none_opt = "None"
+    versus = c1.selectbox("Compare against", [none_opt] + labels, key="pl_compare",
+                          help="Shows both players on a mirrored percentile report.")
+    if versus == none_opt:
+        c2.selectbox("Their season", ["Pick a player first"], disabled=True, key="pl_cmp_season_off")
+        return row, None, cohort
+    other_id = directory.loc[directory["label"] == versus, "player_id"].iloc[0]
+    options, names = season_options(df, other_id)
+    same_season = [o for o in options if o.split("|")[:2] == row_id.split("|")[:2]]
+    start = options.index(same_season[0]) if same_season else 0
+    other_rid = c2.selectbox("Their season", options, index=start, format_func=names.get, key=f"pl_cmp_season_{other_id}_{row_id}")
+    return row, df[df["row_id"] == other_rid].iloc[0], cohort
+
+
+def archetype_panel(row: pd.Series, arch: pd.DataFrame) -> None:
+    if row.name not in arch.index:
+        return
+    a = arch.loc[row.name]
+    st.markdown("#### Loose forward role")
+    shares = sorted(((name, a[name]) for name in ARCHETYPES), key=lambda x: -x[1])
+    c1, c2 = st.columns([1, 1.4])
+    c1.metric("Primary role", short_arch(shares[0][0]))
+    c1.caption(f"{shares[0][1]:.0f}% of his role blend. Secondary: {short_arch(shares[1][0])} ({shares[1][1]:.0f}%)")
+    fig = go.Figure(
+        go.Bar(
+            x=[s[1] for s in shares][::-1], y=[s[0] for s in shares][::-1], orientation="h",
+            marker_color="#1f6f8b", text=[f"{s[1]:.0f}%" for s in shares][::-1], textposition="auto",
+        )
+    )
+    fig.update_layout(height=190, margin=dict(l=0, r=10, t=0, b=0), xaxis=dict(range=[0, 100], visible=False))
+    with c2:
+        show_chart(fig)
+    notes = ["This measures the shape of his game, not how good he is."]
+    if a["no_turnovers"]:
+        notes.append("Turnovers weren't recorded this season, so a Breakdown Fetcher can't be identified properly.")
+    if row["minutes_played_total"] < 300:
+        notes.append("Under 300 minutes, so treat this as a rough guide.")
+    st.caption(" ".join(notes))
+
+
+def comparison_panel(
+    df: pd.DataFrame, row: pd.Series, other: pd.Series, cohort: str, min_mins: int, is_suggestion: bool
+) -> None:
+    st.markdown("#### Radar comparison")
+    if is_suggestion:
+        st.caption(f"Showing his closest match, {other['player_name']} {season_label(other)}. Use Compare against to choose someone else.")
+    stats = RADAR_STATS.get(row["pos_group"], RADAR_STATS["Loose Forward"])
+    a, b, spokes, table, skipped = [], [], [], [], []
+    for stat in stats:
+        pa, pb = radar_percentile(df, row, stat, cohort, min_mins), radar_percentile(df, other, stat, cohort, min_mins)
+        if pd.isna(pa) or pd.isna(pb):
+            skipped.append(STAT_LABELS.get(stat, stat))
+            continue
+        a.append(round(pa, 1))
+        b.append(round(pb, 1))
+        spokes.append(STAT_LABELS.get(stat, stat))
+        table.append({
+            "Stat": STAT_LABELS.get(stat, stat),
+            f"{row['player_name']} /80": round(row[f"{stat}_p80"], 2),
+            f"{row['player_name']} %ile": round(pa),
+            f"{other['player_name']} /80": round(other[f"{stat}_p80"], 2),
+            f"{other['player_name']} %ile": round(pb),
+        })
+    if len(spokes) < 3:
+        st.info("These two seasons don't share enough recorded stats for a radar.")
+        return
+    c1, c2 = st.columns([1.1, 1])
+    with c1:
+        show_chart(radar_figure([(f"{row['player_name']} {season_label(row)}", a), (f"{other['player_name']} {season_label(other)}", b)], spokes))
+    with c2:
+        show_table(pd.DataFrame(table))
+    note = "Each player is measured against his own season, so eras stay fair. Further out is better on every spoke."
+    if skipped:
+        note += f" Left out because one season has no record of it: {', '.join(skipped)}."
+    st.caption(note)
+
+
+def full_stat_table(df: pd.DataFrame, row: pd.Series, min_mins: int) -> None:
+    season = df[(df["competition"] == row["competition"]) & (df["year"] == row["year"])]
+    rows = []
+    for stat in ALL_TRACKED_STATS:
+        if pd.isna(row[stat]) or (season[stat].fillna(0) == 0).all():
+            continue
+        ranks = compute_season_rankings_and_percentiles(season, stat, min_mins)
+        me = ranks[ranks["player_id"] == row["player_id"]].iloc[0]
+        rows.append({
+            "Statistic": STAT_LABELS.get(stat, stat), "Season Total": round(me["total_val"], 1),
+            "Comp Rank": me["tot_comp_rank"], "Total Comp %ile": round(me["tot_comp_pct"], 1),
+            "Per 80": round(me["p80_val"], 2), "Per 80 Comp %ile": round(me["p80_all_comp_pct"], 1),
+            f"≥{min_mins}m Comp %ile": me["p80_qual_comp_pct"], f"≥{min_mins}m Unit %ile": me["p80_qual_unit_pct"],
+            f"≥{min_mins}m Pos %ile": me["p80_qual_pos_pct"],
+        })
+    show_table(pd.DataFrame(rows).round(1), {"Comp Rank": rank_col("Comp Rank")})
+
+
+def tab_player(
+    df: pd.DataFrame, feat_df: pd.DataFrame, arch: pd.DataFrame, min_mins: int,
+    row: pd.Series, other: pd.Series | None, cohort: str,
+) -> None:
+    st.markdown(f"### {row['player_name']} - {season_label(row)} ({row['team_name']})")
+    extra = f" · Also listed as {row['all_names']}" if row["all_names"] else ""
+    st.caption(
+        f"{row['pos_group']} ({row['raw_position']}) · {int(row['total_games'])} games · "
+        f"{int(row['minutes_played_total'])} minutes ({row['minutes_played_total'] / 80:.1f} 80s){extra}"
+    )
+    if row["minutes_played_total"] < min_mins:
+        st.warning(f"Under {min_mins} minutes, so his per-80 numbers are a small sample. Percentiles compare him with qualified players.")
+    if other is None:
+        st.markdown(rating_card(df, row), unsafe_allow_html=True)
+    else:
+        c1, c2 = st.columns(2)
+        c1.markdown(rating_card(df, row), unsafe_allow_html=True)
+        c2.markdown(rating_card(df, other), unsafe_allow_html=True)
+    st.caption(
+        f"50 is an average qualified player at his position that season. {RATING_PER80_SHARE:.0%} per 80, {1 - RATING_PER80_SHARE:.0%} season total."
+    )
+    archetype_panel(row, arch)
+    if other is not None and other.name in arch.index:
+        role = arch.loc[other.name]
+        st.caption(f"{other['player_name']} {season_label(other)}: {short_arch(role['primary'])} ({role[role['primary']]:.0f}%), then {short_arch(role['secondary'])}.")
+
+    rows = scouting_rows(df, row, cohort, min_mins)
+    pool = cohort_pool(df, row, cohort, min_mins)
+    if other is None:
+        st.markdown("#### Scouting report")
+        if rows:
+            st.markdown(scouting_html(rows), unsafe_allow_html=True)
+            st.caption(f"Percentile against {len(pool)} players with at least {min_mins} minutes in {season_label(row)}.")
+        else:
+            st.info("No qualified players to compare with this season.")
+    else:
+        st.markdown("#### Head-to-head percentiles")
+        chosen = st.multiselect("Sections", list(SCOUT_SECTIONS), default=list(SCOUT_SECTIONS), key="pl_sections")
+        other_rows = scouting_rows(df, other, cohort, min_mins)
+        name_a, name_b = f"{row['player_name']} · {season_label(row)}", f"{other['player_name']} · {season_label(other)}"
+        if not rows or not other_rows:
+            st.info("One of these seasons has no qualified players to compare with.")
+        else:
+            html, wins_a, wins_b = mirrored_html(name_a, name_b, rows, other_rows, chosen)
+            st.markdown(html, unsafe_allow_html=True)
+            other_pool = cohort_pool(df, other, cohort, min_mins)
+            st.caption(f"{row['player_name']} leads on {wins_a} stats and {other['player_name']} on {wins_b} ({len(pool)} vs {len(other_pool)} qualifiers).")
+
+    if other is None:
+        vec = target_vector(df, feat_df, [row["row_id"]], SIMILARITY_CORE_FEATURES)
+        best = find_similar(df, feat_df, vec, row["pos_group"], exclude_player=row["player_id"], comp=row["competition"], min_mins=min_mins, top_n=1)
+        if not best.empty:
+            comparison_panel(df, row, df[df["row_id"] == best.iloc[0]["row_id"]].iloc[0], cohort, min_mins, True)
+    else:
+        comparison_panel(df, row, other, cohort, min_mins, False)
+    if st.checkbox("Show full season stats, ranks and percentiles", key="pl_full"):
+        full_stat_table(df, row, min_mins)

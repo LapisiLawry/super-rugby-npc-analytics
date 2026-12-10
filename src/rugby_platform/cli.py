@@ -15,10 +15,10 @@ from rugby_platform.config import (
     get_raw_dir,
     get_synthetic_dir,
 )
-from rugby_platform.dq import run_data_quality_audit
-from rugby_platform.ingest import duckdb_conn, ingest_to_bronze
-from rugby_platform.storage import get_storage_backend
-from rugby_platform.synthetic import generate_synthetic_dataset
+from rugby_platform.pipeline.dq import run_data_quality_audit
+from rugby_platform.pipeline.ingest import duckdb_conn, ingest_to_bronze
+from rugby_platform.pipeline.storage import get_storage_backend
+from rugby_platform.pipeline.synthetic import generate_synthetic_dataset
 
 
 def run_dbt_build(db_path: Path) -> None:

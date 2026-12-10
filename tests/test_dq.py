@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from rugby_platform.dq import run_data_quality_audit
+from rugby_platform.pipeline.dq import run_data_quality_audit
 
 
 def test_eight_dimensions_captured_and_gold_gates_pass(synthetic_warehouse: dict[str, Path]) -> None:
@@ -31,7 +31,6 @@ def test_eight_dimensions_captured_and_gold_gates_pass(synthetic_warehouse: dict
     assert by_check["Gold weight > 0 guard"]["status"] == "PASS"
     assert by_check["Era NULL discipline (unrecorded stats never stored as fake 0)"]["status"] == "PASS"
 
-    # Deliberately injected Bronze Opta bugs must be surfaced by DQ
     assert by_check["Sentinel negative/zero player weights in Bronze"]["failed_rows"] > 0
     assert by_check["Out-of-range [0,1] tackle height & ruck percentages"]["failed_rows"] > 0
     assert (synthetic_warehouse["parquet_dir"] / "dq_report.json").exists()

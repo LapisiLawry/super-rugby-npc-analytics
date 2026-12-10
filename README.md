@@ -20,9 +20,9 @@ flowchart LR
 
 ### What Each Layer Does
 
-1. **Storage & Cloud Sync (`src/rugby_platform/storage.py`)**:
+1. **Storage & Cloud Sync (`src/rugby_platform/pipeline/storage.py`)**:
    - Abstracts local directories and any S3-compatible private bucket (Cloudflare R2, Supabase S3 Storage, AWS S3, or GCS S3-interop) so proprietary Opta `.txt` feeds stay out of public Git.
-2. **Bronze Ingestion & Season Replay (`src/rugby_platform/ingest.py`)**:
+2. **Bronze Ingestion & Season Replay (`src/rugby_platform/pipeline/ingest.py`, `opta_parser.py`)**:
    - Deduplicates overlapping Opta dumps by `(competition_id, file_year)`.
    - Supports chronological season-by-season replay (`--simulate`) to log schema drift across eras.
    - Isolates empty stubs and broken pre-2009 Super Rugby feeds without dropping audit history.
@@ -31,23 +31,26 @@ flowchart LR
    - `int_player_identities`: SQL window-function entity resolution merging split Opta `player_id`s sharing normalized name + DOB and backfilling missing height, weight, and positions across seasons.
    - `int_player_seasons_dedup`: merges mid-season two-team transfers, enforces strict era `NULL` masks (so unrecorded historical stats are never treated as zeros), and derives per-80-minute metrics.
    - `mart_player_seasons`, `mart_player_careers`, `mart_team_seasons`: Gold tables enriched with SQL window functions (`PERCENT_RANK`, `DENSE_RANK`, `RANK`, `LAG`, `ROW_NUMBER`) and dbt schema tests.
-4. **8-Dimension Data Quality Gate (`src/rugby_platform/dq.py`)**:
+4. **8-Dimension Data Quality Gate (`src/rugby_platform/pipeline/dq.py`, `dq_checks.py`)**:
    - Scores Completeness, Validity, Consistency, Uniqueness, Timeliness, Integrity, Accuracy, and Reliability in SQL and surfaces raw anomalies inside Tab 9 of the app.
-5. **9-Tab Analytics App (`app/streamlit_app.py`)**:
-   - **Leaderboard**, **Rankings**, **Player Lookup**, **Graph Explorer**, **Cross-Era Similarity**, **All-Time Similarity**, **Career Trajectory**, **Roles & Legends**, and **Data Quality & Pipeline**.
+5. **Modular Analytics & 9-Tab App (`src/rugby_platform/analytics/`, `app/`)**:
+   - Pure Python ratings, archetypes, percentiles, and cross-era similarity live in `analytics/`, while `app/ui/tabs/` isolates one file per tab: **Leaderboard**, **Rankings**, **Player Lookup**, **Graph Explorer**, **Cross-Era Similarity**, **All-Time Similarity**, **Career Trajectory**, **Roles & Legends**, and **Data Quality & Pipeline**.
 
 ---
 
 ## Directory Structure
 
-Explore or edit the visual whiteboard in [docs/architecture-and-directory.excalidraw](docs/architecture-and-directory.excalidraw) (open directly in [excalidraw.com](https://excalidraw.com) or the VS Code Excalidraw extension):
+Designed for **predictability, fast onboarding, and token-efficient AI navigation**: every module owns one responsibility under ~250 lines, and [AGENTS.md](AGENTS.md) provides a 1-page codebase map. Explore or edit the visual whiteboard in [docs/architecture-and-directory.excalidraw](docs/architecture-and-directory.excalidraw) (open in [excalidraw.com](https://excalidraw.com) or the VS Code Excalidraw extension):
 
 ```text
 super-rugby-npc-analytics/
+├── AGENTS.md                              # 1-page navigation map & token-saving rules for humans & AI
 ├── .github/workflows/ci.yml               # GitHub Actions CI: ruff -> synthetic build -> dbt -> pytest
 ├── app/
 │   ├── streamlit_app.py                   # Entrypoint + auto-bootstrap (cloud bucket, local, or synthetic)
-│   └── ui/                                # Modular UI tabs (core, similarity, radar/Venn, Tab 9 DQ)
+│   └── ui/
+│       ├── tables.py, cards.py, charts.py # Reusable tables, HTML scouting cards, radar & Venn figures
+│       └── tabs/                          # 1 file per tab (9 tabs total)
 ├── data/                                  # .gitignore'd local raw, synthetic, DuckDB & Parquet layers
 ├── dbt_project/
 │   ├── dbt_project.yml & profiles.yml     # dbt Core config targeting DuckDB
@@ -55,7 +58,11 @@ super-rugby-npc-analytics/
 ├── docs/
 │   ├── CLOUD_DEPLOYMENT.md                # Free-tier R2/Supabase + Streamlit Cloud + Git push guide
 │   └── architecture-and-directory.excalidraw
-├── src/rugby_platform/                    # Core Python package (config, storage, synthetic, ingest, dq, analytics, cli)
+├── src/rugby_platform/
+│   ├── config/                            # paths.py, stats.py, weights.py
+│   ├── pipeline/                          # storage.py, opta_parser.py, ingest.py, synthetic*.py, dq*.py
+│   ├── analytics/                         # loader.py, percentiles.py, ratings.py, archetypes.py, similarity.py, careers.py
+│   └── cli.py
 ├── tests/                                 # Automated pytest suite
 ├── Makefile, pyproject.toml, requirements.txt
 └── README.md

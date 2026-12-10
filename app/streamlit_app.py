@@ -1,11 +1,4 @@
-"""Super Rugby & NPC Analytics Engineering Dashboard (9 Tabs).
-
-Reads Gold marts from DuckDB (`read_only=True`). If the local DuckDB warehouse
-does not exist yet (e.g., fresh clone or Streamlit Community Cloud deploy),
-it bootstraps automatically from:
-1. Configured cloud storage (`RUGBY_STORAGE_BACKEND=s3`) or local raw directory, OR
-2. Deterministic synthetic demo dataset so the app always boots cleanly.
-"""
+"""Super Rugby & NPC Analytics Engineering Dashboard (9 Tabs)."""
 
 from __future__ import annotations
 
@@ -23,11 +16,20 @@ from rugby_platform.analytics import (
 )
 from rugby_platform.cli import build_all
 from rugby_platform.config import get_db_path, get_parquet_dir, get_raw_dir, get_synthetic_dir
-from rugby_platform.storage import get_storage_backend
-from rugby_platform.synthetic import generate_synthetic_dataset
-from ui.tab_data_quality import tab_data_quality
-from ui.tabs_core import player_picker, tab_graph, tab_leaderboard, tab_player, tab_rankings
-from ui.tabs_similarity import tab_all_time, tab_career, tab_legends, tab_similarity
+from rugby_platform.pipeline.storage import get_storage_backend
+from rugby_platform.pipeline.synthetic import generate_synthetic_dataset
+from ui.tabs import (
+    player_picker,
+    tab_all_time,
+    tab_career,
+    tab_data_quality,
+    tab_graph,
+    tab_leaderboard,
+    tab_legends,
+    tab_player,
+    tab_rankings,
+    tab_similarity,
+)
 
 
 def _apply_streamlit_secrets() -> None:

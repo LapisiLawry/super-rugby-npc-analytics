@@ -1,11 +1,9 @@
-"""Shared HTML, Plotly, and Streamlit display helpers."""
+"""HTML scouting reports, rating cards, and mirrored head-to-head comparison tables."""
 
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
-import streamlit as st
 
 from rugby_platform.analytics import rating_ranks, rating_tier
 from rugby_platform.config import (
@@ -16,93 +14,7 @@ from rugby_platform.config import (
     SCOUT_SECTIONS,
     STAT_LABELS,
 )
-
-TOOLTIP_CSS = (
-    ".hv{position:relative;cursor:help}"
-    ".hv .tip{display:none;position:absolute;z-index:50;bottom:100%;left:50%;transform:translateX(-50%);margin-bottom:4px;"
-    "background:#1c2530;color:#fff;font-size:12px;font-weight:500;line-height:1.35;padding:5px 8px;border-radius:4px;"
-    "white-space:nowrap;text-align:left;box-shadow:0 2px 6px rgba(0,0,0,.3);pointer-events:none}"
-    ".hv:hover .tip{display:block}"
-)
-
-VENN_COLOURS = ["#1f6f8b", "#d1603d", "#5a9e6f"]
-VENN_CIRCLES = [(-1.0, 0.6), (1.0, 0.6), (0.0, -1.1)]
-VENN_RADIUS = 1.75
-VENN_SPOTS = {
-    (0,): (-1.75, 1.05),
-    (1,): (1.75, 1.05),
-    (2,): (0.0, -2.0),
-    (0, 1): (0.0, 1.3),
-    (0, 2): (-1.17, -0.52),
-    (1, 2): (1.17, -0.52),
-    (0, 1, 2): (0.0, 0.08),
-}
-VENN_SHOW = {1: 8, 2: 4, 3: 5}
-VENN_SIZE = {1: 12, 2: 11.5, 3: 12}
-
-
-def stretch() -> dict[str, object]:
-    major, minor = (int(x) for x in st.__version__.split(".")[:2])
-    return {"width": "stretch"} if (major, minor) >= (1, 50) else {"use_container_width": True}
-
-
-def show_table(frame: pd.DataFrame, config: dict | None = None, height: int | None = None) -> None:
-    kwargs: dict[str, object] = dict(hide_index=True, column_config=config or {}, **stretch())
-    if height:
-        kwargs["height"] = height
-    st.dataframe(frame, **kwargs)
-
-
-def show_chart(fig: go.Figure) -> None:
-    st.plotly_chart(fig, **stretch())
-
-
-def rank_col(label: str):
-    return st.column_config.NumberColumn(label, format="#%d")
-
-
-def pct_col(label: str):
-    return st.column_config.NumberColumn(label, format="%.1f")
-
-
-def bar_colour(pct: float) -> str:
-    if pct >= 90:
-        return "#1a7f5a"
-    if pct >= 70:
-        return "#4aa37b"
-    if pct >= 30:
-        return "#b08d3c"
-    return "#c0533f"
-
-
-def tip(text: str) -> str:
-    return f"<span class='tip'>{text}</span>"
-
-
-def ordinal(value: float) -> str:
-    n = int(round(value))
-    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{n}{suffix}"
-
-
-def season_label(row: pd.Series) -> str:
-    return f"{int(row['year'])} {row['competition']}"
-
-
-def clickable_table(frame: pd.DataFrame, config: dict, key: str, height: int) -> int | None:
-    kwargs: dict[str, object] = dict(
-        hide_index=True, column_config=config, height=height, key=key, on_select="rerun", **stretch()
-    )
-    try:
-        event = st.dataframe(frame, selection_mode="single-cell", **kwargs)
-    except Exception:
-        event = st.dataframe(frame, selection_mode="single-row", **kwargs)
-    chosen = event.selection
-    cells = chosen.get("cells", []) if hasattr(chosen, "get") else []
-    if cells:
-        return int(cells[0][0])
-    rows = chosen.get("rows", []) if hasattr(chosen, "get") else []
-    return int(rows[0]) if rows else None
+from ui.tables import TOOLTIP_CSS, bar_colour, ordinal, season_label, tip
 
 
 def rating_card(df: pd.DataFrame, row: pd.Series) -> str:
@@ -277,71 +189,3 @@ def mirrored_html(
             )
     body.append("</table>")
     return css + "".join(body), leads_a, leads_b
-
-
-def radar_figure(traces: list[tuple[str, list[float]]], labels: list[str]) -> go.Figure:
-    colours = ["#1f6f8b", "#d1603d"]
-    fig = go.Figure()
-    for (name, values), colour in zip(traces, colours):
-        fig.add_trace(
-            go.Scatterpolar(
-                r=values + values[:1],
-                theta=labels + labels[:1],
-                name=name,
-                fill="toself",
-                line=dict(color=colour, width=2),
-                opacity=0.65,
-                hovertemplate="%{theta}: %{r:.0f}<extra>" + name + "</extra>",
-            )
-        )
-    fig.update_layout(
-        polar=dict(radialaxis=dict(range=[0, 100], tickvals=[25, 50, 75, 100], tickfont=dict(size=10))),
-        margin=dict(l=70, r=70, t=30, b=30),
-        height=470,
-        legend=dict(orientation="h", yanchor="bottom", y=-0.16, x=0.5, xanchor="center"),
-    )
-    return fig
-
-
-def venn_figure(labels: list[str], regions: dict[tuple[int, ...], list[str]]) -> go.Figure:
-    fig = go.Figure()
-    for (cx, cy), colour in zip(VENN_CIRCLES, VENN_COLOURS):
-        fig.add_shape(
-            type="circle",
-            x0=cx - VENN_RADIUS,
-            y0=cy - VENN_RADIUS,
-            x1=cx + VENN_RADIUS,
-            y1=cy + VENN_RADIUS,
-            fillcolor=colour,
-            opacity=0.22,
-            line=dict(color=colour, width=2),
-            layer="below",
-        )
-    for key, (x, y) in VENN_SPOTS.items():
-        members = regions.get(key, [])
-        cap = VENN_SHOW[len(key)]
-        names = members[:cap]
-        lines = [f"<b>{len(members)}</b>"] + names
-        if len(members) > cap:
-            lines.append(f"+{len(members) - cap} more")
-        if not members:
-            continue
-        fig.add_annotation(
-            x=x,
-            y=y,
-            text="<br>".join(lines),
-            showarrow=False,
-            align="center",
-            borderpad=3,
-            font=dict(size=VENN_SIZE[len(key)], color="#1c2530"),
-            bgcolor="rgba(255,255,255,.72)",
-        )
-    title_spots = [(-1.5, 2.55, "right"), (1.5, 2.55, "left"), (0.0, -3.08, "center")]
-    for (x, y, anchor), label, colour in zip(title_spots, labels, VENN_COLOURS):
-        fig.add_annotation(
-            x=x, y=y, text=f"<b>{label}</b>", showarrow=False, xanchor=anchor, font=dict(size=14, color=colour)
-        )
-    fig.update_xaxes(visible=False, range=[-3.4, 3.4], fixedrange=True)
-    fig.update_yaxes(visible=False, range=[-3.3, 2.8], scaleanchor="x", scaleratio=1, fixedrange=True)
-    fig.update_layout(height=700, margin=dict(l=0, r=0, t=0, b=0), plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)")
-    return fig

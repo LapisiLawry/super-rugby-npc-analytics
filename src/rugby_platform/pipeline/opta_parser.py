@@ -1,4 +1,4 @@
-"""Bronze ingestion and chronological incremental season replay into DuckDB + Parquet."""
+"""Low-level Opta JSONP file selection and single-file parsing into raw records."""
 
 from __future__ import annotations
 
@@ -7,14 +7,8 @@ import json
 import os
 import re
 from collections import Counter
-from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator
-
-import duckdb
-import pandas as pd
 
 from rugby_platform.config import ALL_TRACKED_STATS, EXTRA_RAW_STATS
 
@@ -28,30 +22,6 @@ PCT_RANGE_FIELDS = [
     "tackle_height_upper_torso_percentage",
     "tackle_height_no_contact_percentage",
 ]
-
-
-@dataclass
-class IngestSummary:
-    files_discovered: int
-    files_loaded: int
-    empty_stubs: int
-    quarantined: int
-    player_rows: int
-    team_rows: int
-    seasons_simulated: int
-
-
-@contextmanager
-def duckdb_conn(db_path: Path, read_only: bool = False) -> Iterator[duckdb.DuckDBPyConnection]:
-    """Open and cleanly close a DuckDB connection."""
-    db_path = Path(db_path)
-    if not read_only:
-        db_path.parent.mkdir(parents=True, exist_ok=True)
-    con = duckdb.connect(str(db_path), read_only=read_only)
-    try:
-        yield con
-    finally:
-        con.close()
 
 
 def pick_opta_files(raw_dir: Path) -> dict[tuple[str, int], Path]:
@@ -98,49 +68,39 @@ def _num_or_zero(value: object) -> float:
     return 0.0 if val is None else val
 
 
-def _parse_single_file(comp_id: str, file_year: int, fpath: Path) -> tuple[dict, list[dict], list[dict]]:
+def _empty_log(
+    fpath: Path, comp_id: str, comp_name: str, file_year: int, actual_year: int, file_bytes: int
+) -> dict:
+    return {
+        "source_file": fpath.name,
+        "comp_id": comp_id,
+        "competition": comp_name,
+        "file_year": file_year,
+        "season_year": actual_year,
+        "file_bytes": file_bytes,
+        "player_rows": 0,
+        "team_rows": 0,
+        "stat_fields_count": 0,
+        "has_mixed_case_team_keys": False,
+        "status": "Empty Stub",
+        "ingested_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def parse_single_opta_file(comp_id: str, file_year: int, fpath: Path) -> tuple[dict, list[dict], list[dict]]:
     """Parse one Opta file into ingestion log metadata, raw player rows, and raw team rows."""
     actual_year = file_year - 1 if comp_id == "208" else file_year
     comp_name = "Super Rugby" if comp_id == "205" else "NPC"
     file_bytes = int(os.path.getsize(fpath))
     payload = read_opta_payload(fpath)
-
     if payload is None:
-        log = {
-            "source_file": fpath.name,
-            "comp_id": comp_id,
-            "competition": comp_name,
-            "file_year": file_year,
-            "season_year": actual_year,
-            "file_bytes": file_bytes,
-            "player_rows": 0,
-            "team_rows": 0,
-            "stat_fields_count": 0,
-            "has_mixed_case_team_keys": False,
-            "status": "Empty Stub",
-            "ingested_at": datetime.now(timezone.utc).isoformat(),
-        }
-        return log, [], []
+        return _empty_log(fpath, comp_id, comp_name, file_year, actual_year, file_bytes), [], []
 
     ss = payload["seasonstats"]
     teams_raw = ss.get("teams", {}).get("team", [])
     teams_list = [teams_raw] if isinstance(teams_raw, dict) else (teams_raw or [])
     if not teams_list:
-        log = {
-            "source_file": fpath.name,
-            "comp_id": comp_id,
-            "competition": comp_name,
-            "file_year": file_year,
-            "season_year": actual_year,
-            "file_bytes": file_bytes,
-            "player_rows": 0,
-            "team_rows": 0,
-            "stat_fields_count": 0,
-            "has_mixed_case_team_keys": False,
-            "status": "Empty Stub",
-            "ingested_at": datetime.now(timezone.utc).isoformat(),
-        }
-        return log, [], []
+        return _empty_log(fpath, comp_id, comp_name, file_year, actual_year, file_bytes), [], []
 
     cat_player = ss.get("categories", {}).get("playerstats", {}).get("@attributes", {})
     cat_team = ss.get("categories", {}).get("teamstats", {}).get("@attributes", {})
@@ -191,10 +151,6 @@ def _parse_single_file(comp_id: str, file_year: int, fpath: Path) -> tuple[dict,
             first = str(a.get("player_first_name") or "")
             last = str(a.get("player_last_name") or "")
             known = str(a.get("player_known_name") or f"{first} {last}".strip())
-            reg_pos = str(a.get("regular_position") or "")
-            pos_name = str(a.get("position_name") or "")
-            pos_id = str(a.get("position_id") or "")
-
             row: dict[str, object] = {
                 "source_file": fpath.name,
                 "comp_id": comp_id,
@@ -208,19 +164,17 @@ def _parse_single_file(comp_id: str, file_year: int, fpath: Path) -> tuple[dict,
                 "dob": str(a.get("dob") or ""),
                 "height_cm_raw": _num_or_none(a.get("height")),
                 "weight_kg_raw": _num_or_none(a.get("weight")),
-                "position_id_raw": pos_id,
-                "regular_position": reg_pos,
-                "position_name": pos_name,
+                "position_id_raw": str(a.get("position_id") or ""),
+                "regular_position": str(a.get("regular_position") or ""),
+                "position_name": str(a.get("position_name") or ""),
                 "total_games": _num_or_zero(s.get("total_games")),
                 "minutes_played_total": _num_or_zero(s.get("minutes_played_total")),
                 "offloads": _num_or_zero(s.get("offloads", s.get("offload"))),
                 "used_legacy_offload_key": ("offload" in s and "offloads" not in s),
             }
             for stat in RAW_STAT_FIELDS:
-                if stat == "offloads":
-                    continue
-                row[stat] = _num_or_zero(s.get(stat))
-
+                if stat != "offloads":
+                    row[stat] = _num_or_zero(s.get(stat))
             for pct_col in PCT_RANGE_FIELDS:
                 if pct_col not in row:
                     row[pct_col] = _num_or_none(s.get(pct_col))
@@ -259,101 +213,3 @@ def _parse_single_file(comp_id: str, file_year: int, fpath: Path) -> tuple[dict,
         "ingested_at": datetime.now(timezone.utc).isoformat(),
     }
     return log, player_rows, team_rows
-
-
-def _ensure_raw_schema(con: duckdb.DuckDBPyConnection) -> None:
-    con.execute("CREATE SCHEMA IF NOT EXISTS bronze;")
-
-
-def ingest_to_bronze(
-    raw_dir: Path,
-    db_path: Path,
-    parquet_dir: Path | None = None,
-    simulate_incremental: bool = False,
-) -> IngestSummary:
-    """Ingest Opta files into DuckDB Bronze tables and export Parquet snapshots."""
-    files = pick_opta_files(raw_dir)
-    if not files:
-        raise FileNotFoundError(f"No opta_20[58]_*.txt files found in {raw_dir}")
-
-    # Chronological order by (actual season year, competition) for realistic replay simulation
-    ordered = sorted(
-        files.items(),
-        key=lambda item: (item[0][1] - 1 if item[0][0] == "208" else item[0][1], item[0][0]),
-    )
-
-    logs: list[dict] = []
-    all_players: list[dict] = []
-    all_teams: list[dict] = []
-    evolution_rows: list[dict] = []
-
-    cum_players = 0
-    for batch_idx, ((comp_id, file_year), fpath) in enumerate(ordered, start=1):
-        log, p_rows, t_rows = _parse_single_file(comp_id, file_year, fpath)
-        logs.append(log)
-        all_players.extend(p_rows)
-        all_teams.extend(t_rows)
-        cum_players += len(p_rows)
-        if simulate_incremental:
-            evolution_rows.append({
-                "batch_step": batch_idx,
-                "source_file": log["source_file"],
-                "competition": log["competition"],
-                "season_year": log["season_year"],
-                "status": log["status"],
-                "stat_fields_count": log["stat_fields_count"],
-                "rows_added": len(p_rows),
-                "cumulative_player_rows": cum_players,
-                "simulated_at": datetime.now(timezone.utc).isoformat(),
-            })
-
-    log_df = pd.DataFrame(logs)
-    players_df = pd.DataFrame(all_players)
-    teams_df = pd.DataFrame(all_teams)
-    evo_df = pd.DataFrame(
-        evolution_rows
-        if evolution_rows
-        else [
-            {
-                "batch_step": i + 1,
-                "source_file": r["source_file"],
-                "competition": r["competition"],
-                "season_year": r["season_year"],
-                "status": r["status"],
-                "stat_fields_count": r["stat_fields_count"],
-                "rows_added": r["player_rows"],
-                "cumulative_player_rows": int(log_df.loc[:i, "player_rows"].sum()),
-                "simulated_at": r["ingested_at"],
-            }
-            for i, r in log_df.iterrows()
-        ]
-    )
-
-    with duckdb_conn(db_path) as con:
-        _ensure_raw_schema(con)
-        con.register("log_df", log_df)
-        con.register("players_df", players_df)
-        con.register("teams_df", teams_df)
-        con.register("evo_df", evo_df)
-        con.execute("CREATE OR REPLACE TABLE bronze.raw_ingestion_log AS SELECT * FROM log_df;")
-        con.execute("CREATE OR REPLACE TABLE bronze.raw_player_seasons AS SELECT * FROM players_df;")
-        con.execute("CREATE OR REPLACE TABLE bronze.raw_team_seasons AS SELECT * FROM teams_df;")
-        con.execute("CREATE OR REPLACE TABLE bronze.schema_evolution_log AS SELECT * FROM evo_df;")
-
-    if parquet_dir is not None:
-        bronze_pq = Path(parquet_dir) / "bronze"
-        bronze_pq.mkdir(parents=True, exist_ok=True)
-        log_df.to_parquet(bronze_pq / "raw_ingestion_log.parquet", index=False)
-        players_df.to_parquet(bronze_pq / "raw_player_seasons.parquet", index=False)
-        teams_df.to_parquet(bronze_pq / "raw_team_seasons.parquet", index=False)
-        evo_df.to_parquet(bronze_pq / "schema_evolution_log.parquet", index=False)
-
-    return IngestSummary(
-        files_discovered=len(files),
-        files_loaded=int((log_df["status"] == "Loaded").sum()),
-        empty_stubs=int((log_df["status"] == "Empty Stub").sum()),
-        quarantined=int(log_df["status"].str.startswith("Quarantined").sum()),
-        player_rows=len(players_df),
-        team_rows=len(teams_df),
-        seasons_simulated=len(evo_df),
-    )

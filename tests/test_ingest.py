@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from rugby_platform.ingest import duckdb_conn, pick_opta_files
+from rugby_platform.pipeline.ingest import duckdb_conn
+from rugby_platform.pipeline.opta_parser import pick_opta_files
 
 
 def test_synthetic_files_and_deduplication(synthetic_warehouse: dict[str, Path]) -> None:
@@ -38,25 +39,21 @@ def test_gold_marts_unique_and_era_masked(synthetic_warehouse: dict[str, Path]) 
         assert total > 0
         assert total == distinct_ids
 
-        # Quarantined pre-2009 Super Rugby must not enter Gold
         pre_2009 = con.execute(
             "SELECT COUNT(*) FROM main.mart_player_seasons WHERE competition = 'Super Rugby' AND year < 2009"
         ).fetchone()[0]
         assert pre_2009 == 0
 
-        # Pre-2021 modern stats must remain NULL, never fake zeros
         leaked_modern = con.execute(
             "SELECT COUNT(*) FROM main.mart_player_seasons WHERE year < 2021 AND post_contact_metres IS NOT NULL"
         ).fetchone()[0]
         assert leaked_modern == 0
 
-        # Multi-team mid-season transfers merged cleanly
         merged_teams = con.execute(
             "SELECT COUNT(*) FROM main.mart_player_seasons WHERE team_name LIKE '% / %'"
         ).fetchone()[0]
         assert merged_teams >= 1
 
-        # Standardized team names
         legacy_aliases = con.execute(
             "SELECT COUNT(*) FROM main.mart_player_seasons WHERE team_name IN ('Brumbies', 'Reds', 'Force', 'Manawatu')"
         ).fetchone()[0]
