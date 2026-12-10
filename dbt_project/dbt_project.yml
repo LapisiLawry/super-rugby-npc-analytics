@@ -1,0 +1,22 @@
+name: "rugby_warehouse"
+version: "1.0.0"
+config-version: 2
+
+profile: "rugby_warehouse"
+
+model-paths: ["models"]
+test-paths: ["tests"]
+
+target-path: "target"
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+models:
+  rugby_warehouse:
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: view
+    marts:
+      +materialized: table

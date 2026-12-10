@@ -1,0 +1,9 @@
+version: 2
+
+sources:
+  - name: bronze
+    schema: bronze
+    tables:
+      - name: raw_player_seasons
+      - name: raw_team_seasons
+      - name: raw_ingestion_log

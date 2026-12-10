@@ -1,0 +1,25 @@
+version: 2
+
+models:
+  - name: stg_player_seasons
+    description: "Cleaned Bronze player-seasons with quarantined pre-2009 SR excluded, position mapping, and semantic drift fixes."
+    columns:
+      - name: competition
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["Super Rugby", "NPC"]
+      - name: unit
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["Forwards", "Backs", "Other"]
+
+  - name: stg_team_seasons
+    description: "Cleaned Bronze team-seasons with standardized franchise names and harmonized lineouts_lost."
+    columns:
+      - name: competition
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["Super Rugby", "NPC"]

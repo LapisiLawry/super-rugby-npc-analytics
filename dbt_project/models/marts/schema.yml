@@ -1,0 +1,39 @@
+version: 2
+
+models:
+  - name: mart_player_seasons
+    description: "Gold player-season fact table (deduplicated across mid-season transfers, era-masked, with SQL window percentiles and YoY deltas)."
+    columns:
+      - name: row_id
+        tests:
+          - unique
+          - not_null
+      - name: player_id
+        tests:
+          - not_null
+      - name: competition
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["Super Rugby", "NPC"]
+      - name: unit
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["Forwards", "Backs", "Other"]
+
+  - name: mart_player_careers
+    description: "Gold career summary mart per canonical player_id with peak season resolution."
+    columns:
+      - name: player_id
+        tests:
+          - unique
+          - not_null
+
+  - name: mart_team_seasons
+    description: "Gold team-season set-piece, ruck, tackle, and scoring efficiency benchmarks."
+    columns:
+      - name: team_season_id
+        tests:
+          - unique
+          - not_null

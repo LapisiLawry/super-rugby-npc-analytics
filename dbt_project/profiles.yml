@@ -1,0 +1,7 @@
+rugby_warehouse:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('RUGBY_DB_PATH', '../data/warehouse/rugby.duckdb') }}"
+      threads: 4

@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rugby-platform"
+version = "0.1.0"
+description = "Super Rugby & NPC Analytics Engineering Platform (DuckDB, dbt Core, 8-Dimension Data Quality, Streamlit)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "duckdb>=1.1.0,<1.5.0",
+    "dbt-core>=1.9.0,<1.11.0",
+    "dbt-duckdb>=1.9.0,<1.10.0",
+    "pandas>=2.2.0",
+    "numpy>=2.0.0",
+    "plotly>=5.24.0",
+    "streamlit>=1.40.0",
+    "pyarrow>=17.0.0",
+    "boto3>=1.35.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.7.0",
+]
+
+[project.scripts]
+rugby-platform = "rugby_platform.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["rugby_platform", "ui"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]

@@ -1,0 +1,31 @@
+# Raw Opta proprietary feeds & local data artifacts (NEVER commit)
+data/raw/
+data/warehouse/
+data/parquet/
+*.duckdb
+*.duckdb.wal
+*.parquet
+opta_*.txt
+
+# Python & environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets & env
+.env
+.streamlit/secrets.toml
+
+# dbt generated artifacts
+dbt_project/target/
+dbt_project/logs/
+dbt_project/dbt_packages/
+
+# OS / IDE
+.DS_Store
+.Rhistory
+.Rproj.user/
