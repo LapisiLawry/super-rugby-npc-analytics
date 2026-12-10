@@ -1,10 +1,12 @@
-"""Plotly radar and 3-circle Venn figure builders."""
+"""Plotly radar and 3-circle Venn figure builders styled for Silver Fern Almanac."""
 
 from __future__ import annotations
 
 import plotly.graph_objects as go
 
-VENN_COLOURS = ["#1f6f8b", "#d1603d", "#5a9e6f"]
+from ui.theme import ALERT, FONT_MONO, FONT_SANS, HAIRLINE, INK, MUTED, POUNAMU, SLATE_BLUE
+
+VENN_COLOURS = [POUNAMU, ALERT, SLATE_BLUE]
 VENN_CIRCLES = [(-1.0, 0.6), (1.0, 0.6), (0.0, -1.1)]
 VENN_RADIUS = 1.75
 VENN_SPOTS = {
@@ -20,10 +22,12 @@ VENN_SHOW = {1: 8, 2: 4, 3: 5}
 VENN_SIZE = {1: 12, 2: 11.5, 3: 12}
 
 
-def radar_figure(traces: list[tuple[str, list[float]]], labels: list[str]) -> go.Figure:
-    colours = ["#1f6f8b", "#d1603d"]
+def radar_figure(
+    traces: list[tuple[str, list[float]]], labels: list[str], colours: list[str] | None = None
+) -> go.Figure:
+    palette = colours or [POUNAMU, ALERT]
     fig = go.Figure()
-    for (name, values), colour in zip(traces, colours):
+    for (name, values), colour in zip(traces, palette):
         fig.add_trace(
             go.Scatterpolar(
                 r=values + values[:1],
@@ -31,15 +35,31 @@ def radar_figure(traces: list[tuple[str, list[float]]], labels: list[str]) -> go
                 name=name,
                 fill="toself",
                 line=dict(color=colour, width=2),
-                opacity=0.65,
+                opacity=0.62,
                 hovertemplate="%{theta}: %{r:.0f}<extra>" + name + "</extra>",
             )
         )
     fig.update_layout(
-        polar=dict(radialaxis=dict(range=[0, 100], tickvals=[25, 50, 75, 100], tickfont=dict(size=10))),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        polar=dict(
+            bgcolor="rgba(0,0,0,0)",
+            radialaxis=dict(
+                range=[0, 100],
+                tickvals=[25, 50, 75, 100],
+                gridcolor=HAIRLINE,
+                linecolor=HAIRLINE,
+                tickfont=dict(family=FONT_MONO, size=10, color=MUTED),
+            ),
+            angularaxis=dict(
+                gridcolor=HAIRLINE,
+                linecolor=HAIRLINE,
+                tickfont=dict(family=FONT_SANS, size=11, color=INK),
+            ),
+        ),
         margin=dict(l=70, r=70, t=30, b=30),
         height=470,
-        legend=dict(orientation="h", yanchor="bottom", y=-0.16, x=0.5, xanchor="center"),
+        legend=dict(orientation="h", yanchor="bottom", y=-0.16, x=0.5, xanchor="center", font=dict(color=INK)),
     )
     return fig
 
@@ -54,7 +74,7 @@ def venn_figure(labels: list[str], regions: dict[tuple[int, ...], list[str]]) ->
             x1=cx + VENN_RADIUS,
             y1=cy + VENN_RADIUS,
             fillcolor=colour,
-            opacity=0.22,
+            opacity=0.20,
             line=dict(color=colour, width=2),
             layer="below",
         )
@@ -74,13 +94,13 @@ def venn_figure(labels: list[str], regions: dict[tuple[int, ...], list[str]]) ->
             showarrow=False,
             align="center",
             borderpad=3,
-            font=dict(size=VENN_SIZE[len(key)], color="#1c2530"),
-            bgcolor="rgba(255,255,255,.72)",
+            font=dict(size=VENN_SIZE[len(key)], color=INK, family=FONT_SANS),
+            bgcolor="rgba(244,241,234,0.88)",
         )
     title_spots = [(-1.5, 2.55, "right"), (1.5, 2.55, "left"), (0.0, -3.08, "center")]
     for (x, y, anchor), label, colour in zip(title_spots, labels, VENN_COLOURS):
         fig.add_annotation(
-            x=x, y=y, text=f"<b>{label}</b>", showarrow=False, xanchor=anchor, font=dict(size=14, color=colour)
+            x=x, y=y, text=f"<b>{label}</b>", showarrow=False, xanchor=anchor, font=dict(size=14, color=colour, family=FONT_SANS)
         )
     fig.update_xaxes(visible=False, range=[-3.4, 3.4], fixedrange=True)
     fig.update_yaxes(visible=False, range=[-3.3, 2.8], scaleanchor="x", scaleratio=1, fixedrange=True)

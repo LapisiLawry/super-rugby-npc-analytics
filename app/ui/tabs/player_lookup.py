@@ -29,9 +29,10 @@ from rugby_platform.config import (
     SIMILARITY_CORE_FEATURES,
     STAT_LABELS,
 )
-from ui.cards import mirrored_html, rating_card, scouting_html
+from ui.cards import mirrored_html, player_masthead_html, rating_card, scout_ledger_html, scouting_html
 from ui.charts import radar_figure
 from ui.tables import rank_col, season_label, show_chart, show_table
+from ui.theme import ALERT, almanac_callout_html, club_colour
 
 
 def season_options(df: pd.DataFrame, pid: str) -> tuple[list[str], dict[str, str]]:
@@ -55,6 +56,7 @@ def player_picker(df: pd.DataFrame, directory: pd.DataFrame) -> tuple[pd.Series,
     row_id = c2.selectbox("Season", options, format_func=names.get, key=f"pl_season_{pid}")
     cohort = c3.radio("Percentiles against", ["Position", "Forwards/Backs", "Whole Comp"], key="pl_cohort")
     row = df[df["row_id"] == row_id].iloc[0]
+    st.session_state["active_row_id"] = row["row_id"]
 
     c1, c2, _ = st.columns([2.4, 1.4, 1.0])
     none_opt = "None"
@@ -73,39 +75,16 @@ def player_picker(df: pd.DataFrame, directory: pd.DataFrame) -> tuple[pd.Series,
 
 def _render_scout_summary(dossier: dict, row: pd.Series) -> None:
     st.markdown("#### 10-Second Scout Summary")
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        st.markdown(f"**Strengths** *(vs {dossier['pool_size']} in role)*")
-        if dossier["strengths"]:
-            for s in dossier["strengths"]:
-                st.markdown(f"- **{s['label']}**: {s['value']:.2f}/80 · **{s['pct']:.0f}th %ile** (`{s['rank']}`, {s['events']} events)")
-        else:
-            st.caption("No stats >= 70th percentile with >= 5 events.")
-    with c2:
-        st.markdown("**Rate-Based Watch-Outs**")
-        if dossier["weaknesses"]:
-            for w in dossier["weaknesses"]:
-                st.markdown(f"- **{w['label']}**: {w['value']:.1f}% · **{w['pct']:.0f}th %ile** (`{w['rank']}`)")
-        else:
-            st.caption("No rate weaknesses <= 35th percentile.")
-    with c3:
-        st.markdown("**Closest Twins** *(Fluid + Body Type)*")
-        for label_prefix, frame in (("Same comp", dossier["similar_same"]), (dossier["other_comp"], dossier["similar_cross"])):
-            if not frame.empty:
-                top = frame.iloc[0]
-                st.markdown(
-                    f"- **{label_prefix}:** {top['Player']} ({top['Season']}, {top['Team']}) "
-                    f"— **{top['Match Strength']}** ({top['Similarity %']}%, {top['Frame']})"
-                )
-        if dossier["similar_same"].empty and dossier["similar_cross"].empty:
-            st.caption("No qualifying fluid matches.")
+    st.html(scout_ledger_html(dossier))
 
     drivers = dossier["drivers"]
     pos_txt = ", ".join(f"{d['area']} ({d['pct']:.0f}th)" for d in drivers["positives"]) or "None >=60th"
     neg_txt = ", ".join(f"{d['area']} ({d['pct']:.0f}th)" for d in drivers["negatives"]) or "None <45th"
-    st.info(
-        f"**Rating Explainer:** {drivers['volume_note']}  \n"
-        f"**Top positive areas:** {pos_txt} | **Drags:** {neg_txt}"
+    st.html(
+        almanac_callout_html(
+            "Rating Explainer",
+            f"{drivers['volume_note']}<br><strong>Top positive areas:</strong> {pos_txt} | <strong>Drags:</strong> {neg_txt}",
+        )
     )
 
 
@@ -121,7 +100,7 @@ def archetype_panel(row: pd.Series, arch: pd.DataFrame) -> None:
     fig = go.Figure(
         go.Bar(
             x=[s[1] for s in shares][::-1], y=[s[0] for s in shares][::-1], orientation="h",
-            marker_color="#1f6f8b", text=[f"{s[1]:.0f}%" for s in shares][::-1], textposition="auto",
+            marker_color=club_colour(row["team_name"]), text=[f"{s[1]:.0f}%" for s in shares][::-1], textposition="auto",
         )
     )
     fig.update_layout(height=190, margin=dict(l=0, r=10, t=0, b=0), xaxis=dict(range=[0, 100], visible=False))
@@ -156,8 +135,17 @@ def comparison_panel(
         st.info("These two seasons don't share enough recorded stats for a radar.")
         return
     c1, c2 = st.columns([1.1, 1])
+    ca = club_colour(row["team_name"])
+    cb = club_colour(other["team_name"])
+    pair_cols = [ca, cb if cb != ca else ALERT]
     with c1:
-        show_chart(radar_figure([(f"{row['player_name']} {season_label(row)}", a), (f"{other['player_name']} {season_label(other)}", b)], spokes))
+        show_chart(
+            radar_figure(
+                [(f"{row['player_name']} {season_label(row)}", a), (f"{other['player_name']} {season_label(other)}", b)],
+                spokes,
+                colours=pair_cols,
+            )
+        )
     with c2:
         show_table(pd.DataFrame(table))
     note = "Each player is measured against his own season, so eras stay fair. Further out is better on every spoke."
@@ -191,21 +179,9 @@ def tab_player(
     trans_df: pd.DataFrame, min_mins: int, row: pd.Series, other: pd.Series | None, cohort: str,
 ) -> None:
     dossier = scout_summary(df, feat_df, role_df, row, min_mins)
-    h_s = f"{row['height_cm']:.0f}cm" if pd.notna(row.get("height_cm")) else "?"
-    w_s = f"{row['weight_kg']:.0f}kg" if pd.notna(row.get("weight_kg")) else "?"
-    age_s = f"Age {row['age']:.1f}" if pd.notna(row.get("age")) else "Age ?"
-    yoy_m = row.get("yoy_minutes_delta")
-    yoy_txt = f" · YoY Mins: {yoy_m:+.0f}" if pd.notna(yoy_m) else ""
-    extra = f" · Also listed as {row['all_names']}" if row.get("all_names") else ""
-
-    st.markdown(f"### {row['player_name']} - {season_label(row)} ({row['team_name']})")
-    st.caption(
-        f"{row['pos_group']} ({row['raw_position']}) · {dossier['plays_like']} · "
-        f"{h_s} / {w_s} ({dossier['frame_badge']}) · {age_s} · "
-        f"{int(row['total_games'])} games · {int(row['minutes_played_total'])} mins{yoy_txt}{extra}"
-    )
+    st.html(player_masthead_html(row, dossier))
     if row["minutes_played_total"] < min_mins:
-        st.warning(f"Under {min_mins} minutes, so per-80 numbers are a small sample.")
+        st.html(almanac_callout_html("Small Sample", f"Under {min_mins} minutes, so per-80 numbers should be read with caution.", tone="alert"))
 
     _render_scout_summary(dossier, row)
 
@@ -224,7 +200,7 @@ def tab_player(
         honours_df, combos_df = honours_and_combos(df, row, min_mins)
         records = first_since_records(df, row, min_mins)
         for rec in records:
-            st.success(rec)
+            st.html(almanac_callout_html("Archive Record", rec, tone="elite"))
         c_left, c_right = st.columns([1.1, 1])
         with c_left:
             st.markdown("**#1 to #3 Ranks (Min 5 Events, Zero Shared Zeros)**")
@@ -265,7 +241,15 @@ def tab_player(
         if not rows or not other_rows:
             st.info("One of these seasons has no qualified players to compare with.")
         else:
-            html, wins_a, wins_b = mirrored_html(name_a, name_b, rows, other_rows, chosen)
+            html, wins_a, wins_b = mirrored_html(
+                name_a,
+                name_b,
+                rows,
+                other_rows,
+                chosen,
+                color_a=club_colour(row["team_name"]),
+                color_b=club_colour(other["team_name"]),
+            )
             st.markdown(html, unsafe_allow_html=True)
             other_pool = cohort_pool(df, other, cohort, min_mins)
             st.caption(f"{row['player_name']} leads on {wins_a} stats and {other['player_name']} on {wins_b} ({len(pool)} vs {len(other_pool)} qualifiers).")

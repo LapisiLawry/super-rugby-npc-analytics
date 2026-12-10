@@ -1,0 +1,19 @@
+[theme]
+base = "light"
+primaryColor = "#1B4332"
+backgroundColor = "#F4F1EA"
+secondaryBackgroundColor = "#EAE5DA"
+textColor = "#161618"
+borderColor = "#D6D1C4"
+dataframeBorderColor = "#D6D1C4"
+dataframeHeaderBackgroundColor = "#EAE5DA"
+dataframeHeaderTextColor = "#161618"
+baseRadius = "4px"
+buttonRadius = "4px"
+showWidgetBorder = true
+linkColor = "#1B4332"
+linkUnderline = false
+chartCategoricalColors = ["#1B4332", "#991B1B", "#2B4C6F", "#9E7728", "#8E8E93"]
+
+[client]
+toolbarMode = "minimal"

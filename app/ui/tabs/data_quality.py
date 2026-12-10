@@ -7,6 +7,7 @@ import plotly.express as px
 import streamlit as st
 
 from ui.tables import show_chart, show_table
+from ui.theme import ALERT, NEUTRAL, POUNAMU
 
 
 def tab_data_quality(
@@ -44,7 +45,7 @@ def tab_data_quality(
             orientation="h",
             text="score",
             color="score",
-            color_continuous_scale=["#c0533f", "#b08d3c", "#1a7f5a"],
+            color_continuous_scale=[ALERT, NEUTRAL, POUNAMU],
             range_color=[75, 100],
             labels={"score": "Dimension Score (%)", "dimension": "Dimension"},
         )

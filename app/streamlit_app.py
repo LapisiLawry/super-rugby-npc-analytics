@@ -1,4 +1,4 @@
-"""Super Rugby & NPC Analytics Engineering Dashboard (10 Tabs)."""
+"""The Silver Fern Almanac: Super Rugby & NPC Analytics Engineering App."""
 
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ from ui.tabs import (
     tab_similarity,
     tab_social_studio,
 )
+from ui.theme import almanac_masthead_html, inject_almanac_css, register_plotly_template
 
 
 def _apply_streamlit_secrets() -> None:
@@ -71,7 +72,7 @@ def _ensure_warehouse() -> tuple[Path, str]:
     syn_dir = get_synthetic_dir()
     generate_synthetic_dataset(syn_dir, seed=42)
     build_all(raw_dir=syn_dir, db_path=db_path, parquet_dir=parquet_dir, simulate=True)
-    return db_path, "Synthetic Demo Feed (Auto-Generated)"
+    return db_path, "Synthetic Demo Feed"
 
 
 @st.cache_data(show_spinner="Loading DuckDB Gold marts...")
@@ -79,7 +80,7 @@ def _load_frames(db_path_str: str, mtime: float) -> dict:
     return load_warehouse_frames(Path(db_path_str))
 
 
-@st.cache_data(show_spinner="Adjusting every season for era & body frame...")
+@st.cache_data(show_spinner="Adjusting seasons for era & body frame...")
 def _cached_features(_df, min_mins: int, signature: str):
     return build_era_adjusted_features(_df, min_mins)
 
@@ -110,28 +111,42 @@ def _cached_translation(_df, min_mins: int, signature: str):
 
 
 def main() -> None:
-    st.set_page_config(page_title="Super Rugby & NPC Analytics Platform", layout="wide", initial_sidebar_state="expanded")
-    st.title("Super Rugby & NPC Analytics Engineering Platform")
+    st.set_page_config(
+        page_title="The Silver Fern Almanac | Super Rugby & NPC",
+        layout="wide",
+        initial_sidebar_state="collapsed",
+    )
+    register_plotly_template()
+    inject_almanac_css()
 
     db_path, mode_label = _ensure_warehouse()
     mtime = os.path.getmtime(db_path)
     frames = _load_frames(str(db_path), mtime)
     df = frames["df"]
     signature = f"{db_path.name}:{mtime}:{len(df)}"
+    span = f"{int(df['year'].min())}-{int(df['year'].max())}"
 
-    with st.sidebar:
-        st.header("Warehouse & Settings")
-        st.info(f"Source: **{mode_label}**")
-        st.success(f"Loaded **{len(df):,}** Gold player-seasons for **{df['player_id'].nunique():,}** players.")
-        min_mins = st.slider("Minimum qualifying minutes", 80, 600, 300, 20)
-        with st.expander("Seasons loaded"):
-            st.dataframe(frames["health"][["Competition", "Season", "Player rows", "Stat fields", "Status"]], hide_index=True)
+    head_left, head_right = st.columns([4.6, 1.1], vertical_alignment="bottom")
+    with head_left:
+        st.html(almanac_masthead_html(span, df["player_id"].nunique(), len(df), mode_label))
+    with head_right:
+        with st.popover("Archive & Filters", width="stretch"):
+            min_mins = st.slider(
+                "Minimum qualifying minutes",
+                80,
+                600,
+                int(st.session_state.get("min_mins", 300)),
+                20,
+                key="min_mins",
+            )
+            st.caption(f"Source: {mode_label} | {len(df):,} Gold seasons")
+            with st.expander("Seasons loaded"):
+                st.dataframe(frames["health"][["Competition", "Season", "Player rows", "Stat fields", "Status"]], hide_index=True)
 
     feat_df = _cached_features(df, min_mins, f"{signature}:{min_mins}")
     arch = _cached_archetypes(df, feat_df, f"{signature}:{min_mins}")
     directory = _cached_directory(df, signature)
 
-    # Fast path: use materialized Gold ratings/roles/translation when min_mins == 300 & tables exist
     mat_r = frames.get("mat_ratings", None)
     mat_roles = frames.get("mat_roles", None)
     mat_trans = frames.get("mat_translation", None)
@@ -147,44 +162,66 @@ def main() -> None:
     else:
         role_df = _cached_roles(df, min_mins, f"{signature}:{min_mins}")
 
-    trans_df = mat_trans if (min_mins == 300 and mat_trans is not None and not mat_trans.empty) else _cached_translation(df, min_mins, f"{signature}:{min_mins}")
+    trans_df = (
+        mat_trans
+        if (min_mins == 300 and mat_trans is not None and not mat_trans.empty)
+        else _cached_translation(df, min_mins, f"{signature}:{min_mins}")
+    )
     df = df.join(ratings)
 
-    tabs = st.tabs([
-        "Scout Dossier",
-        "Social Card Studio",
-        "Cross-Era Similarity",
-        "All-Time Similarity",
-        "Leaderboard",
-        "Rankings & Teams",
-        "Graph Explorer",
-        "Career Trajectory",
-        "Roles & Legends",
-        "Data Quality & Pipeline",
-    ])
-    with tabs[0]:
+    def _page_dossier() -> None:
         row, other, cohort = player_picker(df, directory)
         tab_player(df, feat_df, arch, role_df, trans_df, min_mins, row, other, cohort)
-    with tabs[1]:
-        tab_social_studio(df, feat_df, role_df, directory, min_mins, row)
-    with tabs[2]:
+
+    def _page_studio() -> None:
+        tab_social_studio(df, feat_df, role_df, directory, min_mins)
+
+    def _page_similarity() -> None:
         tab_similarity(df, feat_df, directory, min_mins)
-    with tabs[3]:
+
+    def _page_all_time() -> None:
         tab_all_time(df, feat_df, arch, directory, min_mins, f"{signature}:{min_mins}")
-    with tabs[4]:
-        tab_leaderboard(df, min_mins)
-    with tabs[5]:
-        tab_rankings(df, frames["team_seasons"], min_mins)
-    with tabs[6]:
-        tab_graph(df, arch, directory, min_mins)
-    with tabs[7]:
-        tab_career(df, frames["careers"], directory, min_mins, arch)
-    with tabs[8]:
+
+    def _page_legends() -> None:
         tab_legends(df, feat_df, arch, directory, min_mins)
-    with tabs[9]:
-        tab_data_quality(
-            frames["dq_dims"], frames["dq_checks"], frames["dq_anomalies"], frames["evolution"], frames["health"]
-        )
+
+    def _page_leaderboard() -> None:
+        tab_leaderboard(df, min_mins)
+
+    def _page_rankings() -> None:
+        tab_rankings(df, frames["team_seasons"], min_mins)
+
+    def _page_graph() -> None:
+        tab_graph(df, arch, directory, min_mins)
+
+    def _page_career() -> None:
+        tab_career(df, frames["careers"], directory, min_mins, arch)
+
+    def _page_dq() -> None:
+        tab_data_quality(frames["dq_dims"], frames["dq_checks"], frames["dq_anomalies"], frames["evolution"], frames["health"])
+
+    pages = {
+        "Scout": [
+            st.Page(_page_dossier, title="Scout Dossier", url_path="dossier", default=True),
+            st.Page(_page_studio, title="Social Card Studio", url_path="studio"),
+        ],
+        "Compare": [
+            st.Page(_page_similarity, title="Cross-Era Similarity", url_path="similarity"),
+            st.Page(_page_all_time, title="All-Time Similarity", url_path="all-time"),
+            st.Page(_page_legends, title="Roles & Legends", url_path="legends"),
+        ],
+        "Rankings": [
+            st.Page(_page_leaderboard, title="Leaderboard", url_path="leaderboard"),
+            st.Page(_page_rankings, title="Rankings & Teams", url_path="rankings"),
+            st.Page(_page_graph, title="Graph Explorer", url_path="explorer"),
+            st.Page(_page_career, title="Career Trajectory", url_path="career"),
+        ],
+        "Data Engine": [
+            st.Page(_page_dq, title="Data Quality & Pipeline", url_path="pipeline"),
+        ],
+    }
+    pg = st.navigation(pages, position="top")
+    pg.run()
 
 
 if __name__ == "__main__":

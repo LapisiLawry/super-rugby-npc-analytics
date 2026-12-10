@@ -12,6 +12,7 @@ from rugby_platform.analytics import short_arch
 from rugby_platform.config import ALL_TRACKED_STATS, ARCHETYPES, RATE_OR_PCT_STATS, STAT_LABELS
 from ui.charts import venn_figure
 from ui.tables import rank_col, show_chart, show_table
+from ui.theme import ALERT, HAIRLINE, INK, MUTED, NEUTRAL
 
 PROFILE_AXES = {
     "impact_rating": "Impact Rating",
@@ -242,26 +243,26 @@ def tab_graph(df: pd.DataFrame, arch: pd.DataFrame, directory: pd.DataFrame, min
         labels={"_x": x_label, "_y": y_label, "pos_group": "Position", "unit": "Unit", "team_name": "Team", "competition": "Competition", "_role": "Role", "_season": "Season"},
     )
     fig.update_traces(
-        marker=dict(size=9, opacity=0.72, line=dict(width=0.5, color="rgba(255,255,255,.7)")),
+        marker=dict(size=9, opacity=0.75, line=dict(width=0.5, color=HAIRLINE)),
         hovertemplate="<b>%{customdata[0]}</b><br>%{customdata[1]} · %{customdata[2]} %{customdata[3]}<br>"
         "%{customdata[4]} · %{customdata[5]:.0f} mins · age %{customdata[6]}<br>" + x_label + ": %{x:.2f}<br>" + y_label + ": %{y:.2f}<extra></extra>",
     )
     med_x, med_y = plot["_x"].median(), plot["_y"].median()
     if guides:
-        fig.add_vline(x=med_x, line_dash="dot", line_color="gray", opacity=0.7)
-        fig.add_hline(y=med_y, line_dash="dot", line_color="gray", opacity=0.7)
+        fig.add_vline(x=med_x, line_dash="dot", line_color=NEUTRAL, opacity=0.75)
+        fig.add_hline(y=med_y, line_dash="dot", line_color=NEUTRAL, opacity=0.75)
     varied = plot["_x"].std() > 0 and plot["_y"].std() > 0
     r = float(np.corrcoef(plot["_x"], plot["_y"])[0, 1]) if varied else np.nan
     if trend and varied:
         slope, intercept = np.polyfit(plot["_x"], plot["_y"], 1)
         xs = np.array([plot["_x"].min(), plot["_x"].max()])
-        fig.add_trace(go.Scatter(x=xs, y=slope * xs + intercept, mode="lines", name="Trend", hoverinfo="skip", line=dict(color="#333", width=2, dash="dash")))
+        fig.add_trace(go.Scatter(x=xs, y=slope * xs + intercept, mode="lines", name="Trend", hoverinfo="skip", line=dict(color=INK, width=2, dash="dash")))
     if varied and label_n:
         spread = ((plot["_x"] - med_x) / plot["_x"].std()) ** 2 + ((plot["_y"] - med_y) / plot["_y"].std()) ** 2
         top = plot.loc[spread.nlargest(label_n).index]
         multi = plot["year"].nunique() > 1
         texts = top["player_name"] + (" " + top["year"].astype(str).str[2:].radd("'") if multi else "")
-        fig.add_trace(go.Scatter(x=top["_x"], y=top["_y"], mode="text", text=texts, textposition="top center", textfont=dict(size=11), showlegend=False, hoverinfo="skip"))
+        fig.add_trace(go.Scatter(x=top["_x"], y=top["_y"], mode="text", text=texts, textposition="top center", textfont=dict(size=11, color=MUTED), showlegend=False, hoverinfo="skip"))
     if marked:
         ids = directory.loc[directory["label"].isin(marked), "player_id"]
         spot = plot[plot["player_id"].isin(ids)]
@@ -269,7 +270,7 @@ def tab_graph(df: pd.DataFrame, arch: pd.DataFrame, directory: pd.DataFrame, min
             multi = plot["year"].nunique() > 1
             texts = spot["player_name"] + (" " + spot["year"].astype(str).str[2:].radd("'") if multi else "")
             fig.add_trace(go.Scatter(x=spot["_x"], y=spot["_y"], mode="markers+text", text=texts, textposition="top center", name="Highlighted", hoverinfo="skip",
-                                     textfont=dict(size=13, color="#b5301f"), marker=dict(size=15, color="rgba(0,0,0,0)", line=dict(width=2.5, color="#b5301f"))))
+                                     textfont=dict(size=13, color=ALERT), marker=dict(size=15, color="rgba(0,0,0,0)", line=dict(width=2.5, color=ALERT))))
     fig.update_layout(height=640, margin=dict(l=10, r=10, t=20, b=10), xaxis_title=x_label, yaxis_title=y_label, legend=dict(title=None))
     show_chart(fig)
 

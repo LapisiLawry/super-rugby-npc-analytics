@@ -6,11 +6,13 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from ui.theme import ALERT, CANVAS, NEUTRAL, OBSIDIAN, POUNAMU
+
 TOOLTIP_CSS = (
     ".hv{position:relative;cursor:help}"
     ".hv .tip{display:none;position:absolute;z-index:50;bottom:100%;left:50%;transform:translateX(-50%);margin-bottom:4px;"
-    "background:#1c2530;color:#fff;font-size:12px;font-weight:500;line-height:1.35;padding:5px 8px;border-radius:4px;"
-    "white-space:nowrap;text-align:left;box-shadow:0 2px 6px rgba(0,0,0,.3);pointer-events:none}"
+    f"background:{OBSIDIAN};color:{CANVAS};font-size:12px;font-weight:500;line-height:1.35;padding:5px 8px;border-radius:3px;"
+    "white-space:nowrap;text-align:left;box-shadow:0 2px 6px rgba(0,0,0,.22);pointer-events:none}"
     ".hv:hover .tip{display:block}"
 )
 
@@ -28,7 +30,7 @@ def show_table(frame: pd.DataFrame, config: dict | None = None, height: int | No
 
 
 def show_chart(fig: go.Figure) -> None:
-    st.plotly_chart(fig, **stretch())
+    st.plotly_chart(fig, theme=None, config={"displayModeBar": False}, **stretch())
 
 
 def rank_col(label: str):
@@ -40,13 +42,13 @@ def pct_col(label: str):
 
 
 def bar_colour(pct: float) -> str:
-    if pct >= 90:
-        return "#1a7f5a"
-    if pct >= 70:
-        return "#4aa37b"
-    if pct >= 30:
-        return "#b08d3c"
-    return "#c0533f"
+    if pct >= 85:
+        return POUNAMU
+    if pct >= 65:
+        return "#4A6B5D"
+    if pct >= 35:
+        return NEUTRAL
+    return ALERT
 
 
 def tip(text: str) -> str:
