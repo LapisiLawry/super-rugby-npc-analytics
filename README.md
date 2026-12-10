@@ -38,6 +38,31 @@ flowchart LR
 
 ---
 
+## Directory Structure
+
+Explore or edit the visual whiteboard in [docs/architecture-and-directory.excalidraw](docs/architecture-and-directory.excalidraw) (open directly in [excalidraw.com](https://excalidraw.com) or the VS Code Excalidraw extension):
+
+```text
+super-rugby-npc-analytics/
+├── .github/workflows/ci.yml               # GitHub Actions CI: ruff -> synthetic build -> dbt -> pytest
+├── app/
+│   ├── streamlit_app.py                   # Entrypoint + auto-bootstrap (cloud bucket, local, or synthetic)
+│   └── ui/                                # Modular UI tabs (core, similarity, radar/Venn, Tab 9 DQ)
+├── data/                                  # .gitignore'd local raw, synthetic, DuckDB & Parquet layers
+├── dbt_project/
+│   ├── dbt_project.yml & profiles.yml     # dbt Core config targeting DuckDB
+│   └── models/{staging,intermediate,marts}/
+├── docs/
+│   ├── CLOUD_DEPLOYMENT.md                # Free-tier R2/Supabase + Streamlit Cloud + Git push guide
+│   └── architecture-and-directory.excalidraw
+├── src/rugby_platform/                    # Core Python package (config, storage, synthetic, ingest, dq, analytics, cli)
+├── tests/                                 # Automated pytest suite
+├── Makefile, pyproject.toml, requirements.txt
+└── README.md
+```
+
+---
+
 ## Real Upstream Anomalies Audited Across 50 Opta Files
 
 Running the pipeline against the full Super Rugby (2006 to 2026) and NPC (2013 to 2027) archive surfaced real data quality findings:
