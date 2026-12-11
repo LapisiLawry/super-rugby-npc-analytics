@@ -22,18 +22,17 @@ from rugby_platform.pipeline.storage import get_storage_backend
 from rugby_platform.pipeline.synthetic import generate_synthetic_dataset
 from ui.tabs import (
     player_picker,
-    tab_all_time,
     tab_career,
     tab_data_quality,
     tab_freaks_xv,
     tab_graph,
-    tab_leaderboard,
     tab_legends,
     tab_ones_to_watch,
     tab_player,
     tab_rankings,
     tab_similarity,
     tab_social_studio,
+    tab_team_hub,
 )
 from ui.theme import almanac_masthead_html, inject_almanac_css, register_plotly_template
 
@@ -134,12 +133,7 @@ def main() -> None:
     with head_right:
         with st.popover("Archive & Filters", width="stretch"):
             min_mins = st.slider(
-                "Minimum qualifying minutes",
-                80,
-                600,
-                int(st.session_state.get("min_mins", 300)),
-                20,
-                key="min_mins",
+                "Minimum qualifying minutes", 80, 600, int(st.session_state.get("min_mins", 300)), 20, key="min_mins"
             )
             st.caption(f"Source: {mode_label} | {len(df):,} Gold seasons")
             with st.expander("Seasons loaded"):
@@ -176,61 +170,63 @@ def main() -> None:
         if (min_mins == 300 and mat_trans is not None and not mat_trans.empty)
         else _cached_translation(df, min_mins, f"{signature}:{min_mins}")
     )
+    jersey_df = frames.get("jersey_history")
+
+    def _page_studio() -> None:
+        tab_social_studio(df, feat_df, role_df, directory, min_mins, jersey_df=jersey_df)
+
+    studio_page = st.Page(_page_studio, title="Social Card Studio", url_path="studio")
 
     def _page_dossier() -> None:
         row, other, cohort = player_picker(df, directory)
-        tab_player(df, feat_df, arch, role_df, trans_df, min_mins, row, other, cohort)
+        tab_player(df, feat_df, arch, role_df, trans_df, min_mins, row, other, cohort, jersey_df=jersey_df, studio_page=studio_page)
 
     dossier_page = st.Page(_page_dossier, title="Scout Dossier", url_path="dossier", default=True)
 
     def _page_otw() -> None:
-        tab_ones_to_watch(df, feat_df, role_df, arch, directory, min_mins, dossier_page=dossier_page, jersey_df=frames.get("jersey_history"))
+        tab_ones_to_watch(df, feat_df, role_df, arch, directory, min_mins, dossier_page=dossier_page, jersey_df=jersey_df)
 
     def _page_freaks() -> None:
-        tab_freaks_xv(df, feat_df, role_df, arch, directory, min_mins, dossier_page=dossier_page, jersey_df=frames.get("jersey_history"))
-
-    def _page_studio() -> None:
-        tab_social_studio(df, feat_df, role_df, directory, min_mins)
+        tab_freaks_xv(df, feat_df, role_df, arch, directory, min_mins, dossier_page=dossier_page, jersey_df=jersey_df)
 
     def _page_similarity() -> None:
-        tab_similarity(df, feat_df, directory, min_mins)
-
-    def _page_all_time() -> None:
-        tab_all_time(df, feat_df, arch, directory, min_mins, f"{signature}:{min_mins}")
+        tab_similarity(df, feat_df, directory, min_mins, arch=arch, cache_key=f"{signature}:{min_mins}", studio_page=studio_page)
 
     def _page_legends() -> None:
-        tab_legends(df, feat_df, arch, directory, min_mins)
-
-    def _page_leaderboard() -> None:
-        tab_leaderboard(df, min_mins)
+        tab_legends(df, feat_df, arch, directory, min_mins, role_df=role_df, dossier_page=dossier_page)
 
     def _page_rankings() -> None:
-        tab_rankings(df, frames["team_seasons"], min_mins)
+        tab_rankings(df, frames["team_seasons"], min_mins, jersey_df=jersey_df, role_df=role_df)
+
+    def _page_teams() -> None:
+        tab_team_hub(df, frames["team_seasons"], min_mins, jersey_df=jersey_df, role_df=role_df, dossier_page=dossier_page)
 
     def _page_graph() -> None:
-        tab_graph(df, arch, directory, min_mins)
+        tab_graph(df, arch, directory, min_mins, role_df=role_df)
 
     def _page_career() -> None:
         tab_career(df, frames["careers"], directory, min_mins, arch)
 
     def _page_dq() -> None:
-        tab_data_quality(frames["dq_dims"], frames["dq_checks"], frames["dq_anomalies"], frames["evolution"], frames["health"])
+        tab_data_quality(
+            frames["dq_dims"], frames["dq_checks"], frames["dq_anomalies"], frames["evolution"], frames["health"],
+            df=df, team_seasons=frames["team_seasons"], careers=frames["careers"], jersey_df=jersey_df,
+        )
 
     pages = {
         "Scout": [
             dossier_page,
             st.Page(_page_otw, title="Ones To Watch XV", url_path="ones-to-watch"),
             st.Page(_page_freaks, title="Statistical Freaks XV", url_path="freaks-xv"),
-            st.Page(_page_studio, title="Social Card Studio", url_path="studio"),
+            studio_page,
         ],
         "Compare": [
-            st.Page(_page_similarity, title="Cross-Era Similarity", url_path="similarity"),
-            st.Page(_page_all_time, title="All-Time Similarity", url_path="all-time"),
+            st.Page(_page_similarity, title="Similarity Engine", url_path="similarity"),
             st.Page(_page_legends, title="Roles & Legends", url_path="legends"),
         ],
         "Rankings": [
-            st.Page(_page_leaderboard, title="Leaderboard", url_path="leaderboard"),
-            st.Page(_page_rankings, title="Rankings & Teams", url_path="rankings"),
+            st.Page(_page_rankings, title="Rankings & Leaders", url_path="rankings"),
+            st.Page(_page_teams, title="Team & Franchise Hub", url_path="teams"),
             st.Page(_page_graph, title="Graph Explorer", url_path="explorer"),
             st.Page(_page_career, title="Career Trajectory", url_path="career"),
         ],

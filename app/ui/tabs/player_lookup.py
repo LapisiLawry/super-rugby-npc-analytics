@@ -29,6 +29,7 @@ from rugby_platform.config import (
     SIMILARITY_CORE_FEATURES,
     STAT_LABELS,
 )
+from rugby_platform.pipeline.jersey_history import player_jersey_summary
 from ui.cards import mirrored_html, player_masthead_html, rating_card, scout_ledger_html, scouting_html
 from ui.charts import radar_figure
 from ui.tables import rank_col, season_label, show_chart, show_table
@@ -80,8 +81,14 @@ def player_picker(df: pd.DataFrame, directory: pd.DataFrame) -> tuple[pd.Series,
     return row, df[df["row_id"] == other_rid].iloc[0], cohort
 
 
-def _render_scout_summary(dossier: dict, row: pd.Series) -> None:
-    st.markdown("#### 10-Second Scout Summary")
+def _render_scout_summary(dossier: dict, row: pd.Series, studio_page: object | None = None) -> None:
+    c_hdr, c_btn = st.columns([3.5, 1.3], vertical_alignment="bottom")
+    c_hdr.markdown("#### 10-Second Scout Summary")
+    if studio_page is not None and c_btn.button("Open in Social Card Studio", key="pl_open_studio", width="stretch"):
+        st.session_state["active_row_id"] = row["row_id"]
+        st.session_state["studio_row_id"] = row["row_id"]
+        st.session_state["studio_template"] = "Spotlight (The Hook)"
+        st.switch_page(studio_page)
     st.html(scout_ledger_html(dossier))
 
     drivers = dossier["drivers"]
@@ -189,13 +196,15 @@ def full_stat_table(df: pd.DataFrame, row: pd.Series, min_mins: int) -> None:
 def tab_player(
     df: pd.DataFrame, feat_df: pd.DataFrame, arch: pd.DataFrame, role_df: pd.DataFrame,
     trans_df: pd.DataFrame, min_mins: int, row: pd.Series, other: pd.Series | None, cohort: str,
+    *, jersey_df: pd.DataFrame | None = None, studio_page: object | None = None,
 ) -> None:
     dossier = scout_summary(df, feat_df, role_df, row, min_mins)
-    st.html(player_masthead_html(row, dossier))
+    jsplit = player_jersey_summary(jersey_df, str(row["row_id"]))
+    st.html(player_masthead_html(row, dossier, jersey_summary=jsplit))
     if row["minutes_played_total"] < min_mins:
         st.html(almanac_callout_html("Small Sample", f"Under {min_mins} minutes, so per-80 numbers should be read with caution.", tone="alert"))
 
-    _render_scout_summary(dossier, row)
+    _render_scout_summary(dossier, row, studio_page=studio_page)
 
     if other is None:
         st.markdown(rating_card(df, row), unsafe_allow_html=True)
@@ -216,62 +225,51 @@ def tab_player(
         c_left, c_right = st.columns([1.1, 1])
         with c_left:
             st.markdown("**#1 to #3 Ranks (Min 5 Events, Zero Shared Zeros)**")
-            if honours_df.empty:
-                st.caption("No top-3 honours meeting minimum event guards.")
-            else:
-                show_table(honours_df, height=240)
+            show_table(honours_df, height=240) if not honours_df.empty else st.caption("No top-3 honours meeting minimum event guards.")
         with c_right:
             st.markdown("**Rare 2-Stat Combo Clubs (>=80th %ile on Both)**")
-            if combos_df.empty:
-                st.caption("No qualifying 2-stat combo clubs this season.")
-            else:
-                show_table(combos_df, height=240)
+            show_table(combos_df, height=240) if not combos_df.empty else st.caption("No qualifying 2-stat combo clubs this season.")
 
-    if row["competition"] == "NPC" and not trans_df.empty:
-        with st.expander("NPC -> Super Rugby Translation Projection (from Dual-Comp Players)"):
-            proj = project_npc_to_super_rugby(df, trans_df, row, min_mins=min_mins)
-            if proj.empty:
-                st.caption("Not enough recorded stats to project Super Rugby rates.")
-            else:
-                show_table(proj, height=320)
-
-    archetype_panel(row, arch)
+    t_scout, t_radar, t_proj, t_full = st.tabs(["Scouting Report", "Radar & Twins", "NPC to SR", "Full Stats"])
     rows = scouting_rows(df, row, cohort, min_mins)
     pool = cohort_pool(df, row, cohort, min_mins)
-    if other is None:
-        st.markdown("#### Scouting report")
-        if rows:
-            st.markdown(scouting_html(rows), unsafe_allow_html=True)
-            st.caption(f"Percentile against {len(pool)} players with at least {min_mins} minutes in {season_label(row)}.")
+    with t_scout:
+        archetype_panel(row, arch)
+        if other is None:
+            if rows:
+                st.markdown(scouting_html(rows), unsafe_allow_html=True)
+                st.caption(f"Percentile against {len(pool)} players with at least {min_mins} minutes in {season_label(row)}.")
+            else:
+                st.info("No qualified players to compare with this season.")
         else:
-            st.info("No qualified players to compare with this season.")
-    else:
-        st.markdown("#### Head-to-head percentiles")
-        chosen = st.multiselect("Sections", list(SCOUT_SECTIONS), default=list(SCOUT_SECTIONS), key="pl_sections")
-        other_rows = scouting_rows(df, other, cohort, min_mins)
-        name_a, name_b = f"{row['player_name']} · {season_label(row)}", f"{other['player_name']} · {season_label(other)}"
-        if not rows or not other_rows:
-            st.info("One of these seasons has no qualified players to compare with.")
-        else:
-            html, wins_a, wins_b = mirrored_html(
-                name_a,
-                name_b,
-                rows,
-                other_rows,
-                chosen,
-                color_a=club_colour(row["team_name"]),
-                color_b=club_colour(other["team_name"]),
-            )
-            st.markdown(html, unsafe_allow_html=True)
-            other_pool = cohort_pool(df, other, cohort, min_mins)
-            st.caption(f"{row['player_name']} leads on {wins_a} stats and {other['player_name']} on {wins_b} ({len(pool)} vs {len(other_pool)} qualifiers).")
+            chosen = st.multiselect("Sections", list(SCOUT_SECTIONS), default=list(SCOUT_SECTIONS), key="pl_sections")
+            other_rows = scouting_rows(df, other, cohort, min_mins)
+            name_a, name_b = f"{row['player_name']} · {season_label(row)}", f"{other['player_name']} · {season_label(other)}"
+            if not rows or not other_rows:
+                st.info("One of these seasons has no qualified players to compare with.")
+            else:
+                html_m, wins_a, wins_b = mirrored_html(name_a, name_b, rows, other_rows, chosen, color_a=club_colour(row["team_name"]), color_b=club_colour(other["team_name"]))
+                st.markdown(html_m, unsafe_allow_html=True)
+                other_pool = cohort_pool(df, other, cohort, min_mins)
+                st.caption(f"{row['player_name']} leads on {wins_a} stats and {other['player_name']} on {wins_b} ({len(pool)} vs {len(other_pool)} qualifiers).")
 
-    if other is None:
-        vec = target_vector(df, feat_df, [row["row_id"]], SIMILARITY_CORE_FEATURES)
-        best = find_similar(df, feat_df, vec, row["pos_group"], unit=row["unit"], exclude_player=row["player_id"], comp=row["competition"], min_mins=min_mins, top_n=1)
-        if not best.empty:
-            comparison_panel(df, row, df[df["row_id"] == best.iloc[0]["row_id"]].iloc[0], cohort, min_mins, True)
-    else:
-        comparison_panel(df, row, other, cohort, min_mins, False)
-    if st.checkbox("Show full season stats, ranks and percentiles", key="pl_full"):
+    with t_radar:
+        if other is None:
+            vec = target_vector(df, feat_df, [row["row_id"]], SIMILARITY_CORE_FEATURES)
+            best = find_similar(df, feat_df, vec, row["pos_group"], unit=row["unit"], exclude_player=row["player_id"], comp="Both", scope_mode="Fluid Cluster", body_weight=0.20, min_mins=min_mins, top_n=1)
+            if not best.empty:
+                comparison_panel(df, row, df[df["row_id"] == best.iloc[0]["row_id"]].iloc[0], cohort, min_mins, True)
+            else:
+                st.info("No qualifying fluid twins found for a radar overlay.")
+        else:
+            comparison_panel(df, row, other, cohort, min_mins, False)
+
+    with t_proj:
+        if row["competition"] == "NPC" and not trans_df.empty:
+            proj = project_npc_to_super_rugby(df, trans_df, row, min_mins=min_mins)
+            show_table(proj, height=340) if not proj.empty else st.caption("Not enough recorded stats to project Super Rugby rates.")
+        else:
+            st.caption("NPC-to-Super Rugby translation projections appear here whenever an NPC season is selected.")
+
+    with t_full:
         full_stat_table(df, row, min_mins)

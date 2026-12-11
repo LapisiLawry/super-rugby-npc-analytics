@@ -22,7 +22,7 @@ from ui.theme import (
 )
 
 
-def player_masthead_html(row: pd.Series, dossier: dict) -> str:
+def player_masthead_html(row: pd.Series, dossier: dict, jersey_summary: str = "") -> str:
     """Editorial serif player hero with club rule, Statistical Freak / style tags, and bio reconciliation note."""
     club = club_colour(row.get("team_name"))
     h_s = f"{row['height_cm']:.0f}cm" if pd.notna(row.get("height_cm")) else "-"
@@ -37,6 +37,7 @@ def player_masthead_html(row: pd.Series, dossier: dict) -> str:
     yoy_m = row.get("yoy_minutes_delta")
     yoy_txt = f" · YoY Mins {yoy_m:+.0f}" if pd.notna(yoy_m) else ""
     extra = f" · Also listed as {html.escape(str(row['all_names']))}" if row.get("all_names") else ""
+    jersey_txt = f" · Lineups: {html.escape(str(jersey_summary))}" if jersey_summary else ""
     kicker = (
         f"{int(row['year'])} {html.escape(str(row['competition']).upper())} · "
         f"{html.escape(str(row['team_name']).upper())} · {html.escape(str(row['pos_group']).upper())} "
@@ -70,7 +71,7 @@ def player_masthead_html(row: pd.Series, dossier: dict) -> str:
         f"<div class='ph-vitals'>"
         f"{role_pill}"
         f"{bio_html} ({html.escape(str(dossier.get('frame_badge', 'Balanced Frame')))}) · {age_s} · "
-        f"{int(row['total_games'])} gms · {int(row['minutes_played_total'])} mins{yoy_txt}{extra}"
+        f"{int(row['total_games'])} gms · {int(row['minutes_played_total'])} mins{yoy_txt}{jersey_txt}{extra}"
         f"</div></div>"
     )
 

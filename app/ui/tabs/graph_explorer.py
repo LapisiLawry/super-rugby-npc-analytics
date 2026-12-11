@@ -10,8 +10,8 @@ import streamlit as st
 
 from rugby_platform.analytics import short_arch
 from rugby_platform.config import ALL_TRACKED_STATS, ARCHETYPES, RATE_OR_PCT_STATS, STAT_LABELS
-from ui.charts import venn_figure
-from ui.tables import rank_col, show_chart, show_table
+from ui.tables import show_chart, show_table
+from ui.tabs.graph_venn import render_venn_view
 from ui.theme import ALERT, HAIRLINE, INK, MUTED, NEUTRAL
 
 PROFILE_AXES = {
@@ -71,11 +71,11 @@ def relationship_text(r: float, n: int) -> str:
     return f"A {strength} link: these stats {direction} (r = {r:.2f}). That shows a pattern, not cause and effect."
 
 
-def graph_filters(df: pd.DataFrame, arch: pd.DataFrame, min_mins: int) -> pd.DataFrame:
+def graph_filters(df: pd.DataFrame, arch: pd.DataFrame, min_mins: int) -> tuple[pd.DataFrame, str]:
     sr_years = df[df["competition"] == "Super Rugby"]["year"]
     latest = int(sr_years.max()) if len(sr_years) else int(df["year"].max())
     first, last = int(df["year"].min()), int(df["year"].max())
-    with st.expander("Filters", expanded=True):
+    with st.expander("Filters", expanded=False):
         c1, c2, c3, c4 = st.columns(4)
         comps = c1.multiselect("Competition", ["Super Rugby", "NPC"], default=["Super Rugby"], key="gr_comp")
         years = c2.slider("Seasons", first, last, (latest, latest), key="gr_years") if first < last else (first, last)
@@ -118,73 +118,15 @@ def graph_filters(df: pd.DataFrame, arch: pd.DataFrame, min_mins: int) -> pd.Dat
     mask &= within("age", age_range, (age_lo, age_hi))
     mask &= within("height_cm", height, (h_lo, h_hi))
     mask &= within("weight_kg", weight, (w_lo, w_hi))
-    return view[mask]
+    out = view[mask]
+    comp_lbl = ", ".join(comps) if comps else "None"
+    pos_lbl = ", ".join(positions) if positions else "All positions"
+    summary = f"Active slice: {comp_lbl} | {years[0]}-{years[1]} | {pos_lbl} | >={minutes} mins | {len(out):,} seasons"
+    return out, summary
 
 
 def venn_view(df: pd.DataFrame, arch: pd.DataFrame, min_mins: int) -> None:
-    stats = [s for s in ALL_TRACKED_STATS + ["lineout_actions"] if s not in RATE_OR_PCT_STATS]
-    fmt = lambda k: STAT_LABELS.get(k, k)  # noqa: E731
-    defaults = ["tackles", "carries", "turnovers_won"]
-    c1, c2, c3, c4, c5 = st.columns([1.4, 1.4, 1.4, 1, 0.9])
-    picks = [box.selectbox(f"Stat {n + 1}", stats, index=stats.index(defaults[n]), format_func=fmt, key=f"vn_{n}")
-             for n, box in enumerate((c1, c2, c3))]
-    kind = c4.radio("All three as", ["Per 80", "Season total"], key="vn_kind")
-    top_n = c5.number_input("Top", 5, 100, 25, 5, key="vn_top")
-    filtered = graph_filters(df, arch, min_mins)
-    if len(set(picks)) < 3:
-        st.warning("Pick three different stats.")
-        return
-    per80 = kind == "Per 80"
-    columns = [f"{s}_p80" if per80 else s for s in picks]
-    suffix = " per 80" if per80 else ""
-    labels = [f"{fmt(s)}{suffix}" for s in picks]
-
-    ranks, empty = {}, []
-    for stat, col, label in zip(picks, columns, labels):
-        values = filtered[col].where(filtered[col] > 0)
-        if values.notna().sum() == 0:
-            empty.append(label)
-        ranks[stat] = values.rank(ascending=False, method="min")
-    if empty:
-        st.warning(f"No recorded numbers for {', '.join(empty)} in this selection.")
-        return
-
-    member = pd.DataFrame({s: ranks[s] <= top_n for s in picks})
-    in_any = filtered[member.any(axis=1)]
-    multi = filtered["year"].nunique() > 1 or filtered["competition"].nunique() > 1
-
-    def tag(row: pd.Series) -> str:
-        if not multi:
-            return row["player_name"]
-        short = " NPC" if filtered["competition"].nunique() > 1 and row["competition"] == "NPC" else ""
-        return f"{row['player_name']} '{str(row['year'])[2:]}{short}"
-
-    regions: dict[tuple[int, ...], list] = {}
-    rows = []
-    for idx, row in in_any.iterrows():
-        key = tuple(n for n, s in enumerate(picks) if member.at[idx, s])
-        regions.setdefault(key, []).append((sum(ranks[picks[n]][idx] for n in key) / len(key), tag(row)))
-        record = {
-            "Lists": len(key), "Player": row["player_name"], "Season": int(row["year"]), "Competition": row["competition"],
-            "Team": row["team_name"], "Position": row["pos_group"], "Age": row["age"], "Mins": int(row["minutes_played_total"]),
-            "_avg": np.nanmean([ranks[s][idx] for s in picks]),
-        }
-        for stat, col, label in zip(picks, columns, labels):
-            record[label] = round(row[col], 2) if pd.notna(row[col]) else None
-            record[f"{fmt(stat)} Rank"] = ranks[stat][idx]
-        rows.append(record)
-    regions_sorted = {k: [name for _, name in sorted(v)] for k, v in regions.items()}
-    show_chart(venn_figure(labels, regions_sorted))
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Players considered", f"{len(filtered):,}")
-    c2.metric("In at least one list", f"{len(in_any):,}")
-    c3.metric("In two lists", f"{sum(len(v) for k, v in regions_sorted.items() if len(k) == 2):,}")
-    c4.metric("In all three", f"{len(regions_sorted.get((0, 1, 2), [])):,}")
-    if rows:
-        table = pd.DataFrame(rows).sort_values(["Lists", "_avg"], ascending=[False, True]).drop(columns=["_avg"])
-        config = {f"{fmt(s)} Rank": rank_col(f"{fmt(s)} Rank") for s in picks}
-        st.download_button("Download this data as CSV", table.to_csv(index=False).encode("utf-8-sig"), "venn_data.csv", "text/csv", key="vn_csv")
-        show_table(table, config, height=420)
+    render_venn_view(df, arch, min_mins, graph_filters)
 
 
 COMBO_PRESETS = {
@@ -193,10 +135,15 @@ COMBO_PRESETS = {
     "Volume x Elusiveness (Carries/80 vs Defenders Beaten/80)": ("carries", "Per 80", "defenders_beaten", "Per 80"),
     "Breakdown Engine (Tackles/80 vs Turnovers Won/80)": ("tackles", "Per 80", "turnovers_won", "Per 80"),
     "Playmaker Volume x Creation (Passes/80 vs Try Assists/80)": ("passes", "Per 80", "try_assist", "Per 80"),
+    "Lineout Dominance vs Tackle Rate": ("lineout_actions", "Per 80", "true_tackle_pct", "Per 80"),
+    "Carry Volume vs Post-Contact Punch": ("carries", "Per 80", "post_contact_metres", "Per 80"),
+    "10/15 Dual Playmaker (Passes vs Kicks)": ("passes", "Per 80", "kicks_from_hand", "Per 80"),
 }
 
 
-def tab_graph(df: pd.DataFrame, arch: pd.DataFrame, directory: pd.DataFrame, min_mins: int) -> None:
+def tab_graph(
+    df: pd.DataFrame, arch: pd.DataFrame, directory: pd.DataFrame, min_mins: int, *, role_df: pd.DataFrame | None = None
+) -> None:
     st.subheader("Graph Explorer")
     chart = st.radio("Chart", ["Scatter plot", "Venn diagram"], horizontal=True, key="gr_chart")
     if chart == "Venn diagram":
@@ -211,10 +158,13 @@ def tab_graph(df: pd.DataFrame, arch: pd.DataFrame, directory: pd.DataFrame, min
     x_kind = c2.selectbox("X value", VALUE_TYPES, index=VALUE_TYPES.index(pv[1]) if pv else 0, key=f"gr_xk_{preset}", disabled=x_stat in PROFILE_AXES)
     y_stat = c3.selectbox("Y axis", stat_keys, index=stat_keys.index(pv[2] if pv else "carries"), format_func=fmt, key=f"gr_y_{preset}")
     y_kind = c4.selectbox("Y value", VALUE_TYPES, index=VALUE_TYPES.index(pv[3]) if pv else 0, key=f"gr_yk_{preset}", disabled=y_stat in PROFILE_AXES)
-    filtered = graph_filters(df, arch, min_mins)
+    filtered, summary = graph_filters(df, arch, min_mins)
+    st.caption(summary)
 
     c1, c2, c3, c4 = st.columns([1.2, 1, 2, 1])
-    colour_by = c1.selectbox("Colour by", ["Position", "Forwards/Backs", "Team", "Season", "Competition", "Loose forward role", "None"], key="gr_colour")
+    colour_by = c1.selectbox(
+        "Colour by", ["Position", "Forwards/Backs", "Statistical Freak", "Player Type", "Team", "Season", "Competition", "Loose forward role", "None"], key="gr_colour"
+    )
     label_n = c2.slider("Label top players", 0, 30, 10, key="gr_label")
     marked = c3.multiselect("Highlight players", directory["label"].tolist(), key="gr_mark")
     guides = c4.checkbox("Median lines", value=True, key="gr_median")
@@ -222,7 +172,10 @@ def tab_graph(df: pd.DataFrame, arch: pd.DataFrame, directory: pd.DataFrame, min
 
     x_values, x_label = axis_series(df, x_stat, x_kind, min_mins)
     y_values, y_label = axis_series(df, y_stat, y_kind, min_mins)
-    filtered = filtered.assign(_x=x_values.reindex(filtered.index), _y=y_values.reindex(filtered.index))
+    has_role = role_df is not None and not role_df.empty
+    f_tag = role_df.reindex(filtered.index)["freak_tag"].replace("", "Standard").fillna("Standard") if (has_role and "freak_tag" in role_df.columns) else "Standard"
+    t_tag = role_df.reindex(filtered.index)["player_type_tag"].replace("", "Balanced").fillna("Balanced") if (has_role and "player_type_tag" in role_df.columns) else "Balanced"
+    filtered = filtered.assign(_x=x_values.reindex(filtered.index), _y=y_values.reindex(filtered.index), _freak=f_tag, _ptype=t_tag)
     plot = filtered.dropna(subset=["_x", "_y"]).copy()
     dropped = len(filtered) - len(plot)
     if len(plot) < 2:
@@ -230,14 +183,17 @@ def tab_graph(df: pd.DataFrame, arch: pd.DataFrame, directory: pd.DataFrame, min
         return
 
     plot["Competition"] = plot["competition"]
-    colour_cols = {"Position": "pos_group", "Forwards/Backs": "unit", "Team": "team_name", "Competition": "competition", "Loose forward role": "_role"}
+    colour_cols = {
+        "Position": "pos_group", "Forwards/Backs": "unit", "Statistical Freak": "_freak",
+        "Player Type": "_ptype", "Team": "team_name", "Competition": "competition", "Loose forward role": "_role",
+    }
     plot["_season"] = plot["year"].astype(str)
     colour = None if colour_by == "None" else "_season" if colour_by == "Season" else colour_cols[colour_by]
     plot["_age"] = plot["age"].map(lambda a: "unknown" if pd.isna(a) else f"{a:.1f}")
     fig = px.scatter(
         plot, x="_x", y="_y", color=colour,
         custom_data=["player_name", "team_name", "year", "competition", "pos_group", "minutes_played_total", "_age"],
-        labels={"_x": x_label, "_y": y_label, "pos_group": "Position", "unit": "Unit", "team_name": "Team", "competition": "Competition", "_role": "Role", "_season": "Season"},
+        labels={"_x": x_label, "_y": y_label, "pos_group": "Position", "unit": "Unit", "_freak": "Badge", "_ptype": "Player Type", "team_name": "Team", "competition": "Competition", "_role": "Role", "_season": "Season"},
     )
     fig.update_traces(
         marker=dict(size=9, opacity=0.75, line=dict(width=0.5, color=HAIRLINE)),

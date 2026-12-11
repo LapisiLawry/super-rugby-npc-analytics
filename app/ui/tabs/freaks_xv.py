@@ -46,13 +46,17 @@ def tab_freaks_xv(
     st.subheader("Statistical Freaks XV")
 
     years = ["All Seasons"] + sorted(df["year"].dropna().astype(int).unique().tolist(), reverse=True)
-    c_comp, c_yr, c_info = st.columns([1.4, 1.0, 2.4], vertical_alignment="bottom")
+    c_comp, c_yr, c_dedup, c_info = st.columns([1.2, 1.0, 1.15, 2.0], vertical_alignment="bottom")
     comp = c_comp.selectbox("Competition", ["Super Rugby", "NPC", "Both"], index=0, key="frk_comp")
     year = c_yr.selectbox("Season", years, index=0, key="frk_year")
+    best_only = c_dedup.checkbox("Best season per player", value=True, disabled=(year != "All Seasons"), key="frk_best_per_player")
 
     active_jersey = int(st.session_state.get("frk_jersey", 8))
     jmeta = XV_POSITIONS[active_jersey]
-    board = build_freaks_board(df, role_df, arch, competition=comp, year=year, jersey=active_jersey, top_n=12, jersey_df=jersey_df)
+    board = build_freaks_board(
+        df, role_df, arch, competition=comp, year=year, jersey=active_jersey, top_n=12,
+        jersey_df=jersey_df, best_per_player=bool(best_only and year == "All Seasons"),
+    )
     freaks = board["freaks"]
     with c_info:
         st.caption(

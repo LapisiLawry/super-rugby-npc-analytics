@@ -198,3 +198,35 @@ def test_almanac_theme_cards_and_charts(synthetic_warehouse: dict[str, Path]) ->
 
     vfig = venn_figure(["A", "B", "C"], {(0,): ["One"]})
     assert vfig.layout.paper_bgcolor == "rgba(0,0,0,0)"
+
+
+def test_status_badges_single_highest_pill_and_freak_glyph() -> None:
+    from ui.status_badges import FREAK_GLYPH, STATUS_LEGEND, freak_pill_html, status_pill_html, tier_glyph
+
+    assert status_pill_html("Phenom") == "<span class='oc-phenom'>✦ PHENOM</span>"
+    assert "▲ APEX" in status_pill_html("Apex") and "⚜️ SOVEREIGN" in status_pill_html("Sovereign")
+    assert status_pill_html("") == ""
+    assert FREAK_GLYPH == "★" and "★ STATISTICAL FREAK" in freak_pill_html()
+    assert tier_glyph("Apex") == "▲" and tier_glyph("Phenom") == "✦"
+    for glyph in ("✦", "▲", "⚜️", "👑", "💎", "★"):
+        assert glyph in STATUS_LEGEND
+
+
+def test_legends_all_positions_and_masthead_jersey_summary(synthetic_warehouse: dict[str, Path]) -> None:
+    from rugby_platform.config import LEGENDS, SIMILARITY_CORE_FEATURES
+
+    assert len(LEGENDS) == 12
+    core_set = set(SIMILARITY_CORE_FEATURES)
+    for label, (name, years, weights) in LEGENDS.items():
+        assert isinstance(name, str) and len(years) >= 2, label
+        assert set(weights).issubset(core_set), f"{label} has non-core keys: {set(weights) - core_set}"
+
+    frames = load_warehouse_frames(synthetic_warehouse["db_path"])
+    df = frames["df"]
+    feat_df = build_era_adjusted_features(df, min_mins=200)
+    df = df.join(build_ratings(df, min_mins=200))
+    role_df = build_role_profiles(df, min_mins=200)
+    row = df.iloc[0]
+    dossier = scout_summary(df, feat_df, role_df, row, min_mins=200)
+    hero = player_masthead_html(row, dossier, jersey_summary="#7 (4 starts, 320m)")
+    assert "Lineups: #7 (4 starts, 320m)" in hero

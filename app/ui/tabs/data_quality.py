@@ -1,4 +1,4 @@
-"""Tab 9: 8-Dimension Data Quality Gate, Anomaly Explorer, and Schema Evolution."""
+"""Tab: 8-Dimension Data Quality Gate, Medallion Lineage & Enrichment Telemetry."""
 
 from __future__ import annotations
 
@@ -7,7 +7,43 @@ import plotly.express as px
 import streamlit as st
 
 from ui.tables import show_chart, show_table
-from ui.theme import ALERT, NEUTRAL, POUNAMU
+from ui.theme import ALERT, FONT_MONO, HAIRLINE, INK, MUTED, NEUTRAL, POUNAMU, SURFACE
+
+
+def _medallion_banner_html(
+    df: pd.DataFrame | None,
+    team_seasons: pd.DataFrame | None,
+    careers: pd.DataFrame | None,
+    jersey_df: pd.DataFrame | None,
+) -> str:
+    n_players = f"{len(df):,}" if df is not None else "-"
+    n_teams = f"{len(team_seasons):,}" if team_seasons is not None else "-"
+    n_careers = f"{len(careers):,}" if careers is not None else "-"
+    bio_rec = int(df["biometrics_reconciled"].fillna(False).sum()) if (df is not None and "biometrics_reconciled" in df.columns) else 0
+    if jersey_df is not None and not jersey_df.empty and "source" in jersey_df.columns:
+        ml_slices = jersey_df[jersey_df["source"] == "match_lineups"][["competition", "year"]].drop_duplicates()
+        opta_slices = jersey_df[jersey_df["source"] == "opta_ru4"][["competition", "year"]].drop_duplicates()
+        j_cov = f"{len(ml_slices)} lineup + {len(opta_slices)} Opta"
+    else:
+        j_cov = "Opta fallback"
+
+    stages = [
+        ("1. Bronze Opta", "Raw JSONP & schema audit", "0 raw loss"),
+        ("2. Silver Dedup", "Transfer merge & biometrics", f"{bio_rec} bio-reconciled"),
+        ("3. Gold Marts", f"{n_players} seasons · {n_teams} team · {n_careers} career", f"Jerseys: {j_cov}"),
+        ("4. 8-Dim DQ Gate", "Automated SQL contract suite", "0 silent nulls"),
+    ]
+    cells = "".join(
+        f"<div style='padding:10px 14px;border-left:1px solid {HAIRLINE}'>"
+        f"<div style='font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:{POUNAMU}'>{t}</div>"
+        f"<div style='font-family:{FONT_MONO};font-size:12px;font-weight:600;color:{INK};margin:2px 0'>{v}</div>"
+        f"<div style='font-size:11px;color:{MUTED}'>{s}</div></div>"
+        for t, v, s in stages
+    )
+    return (
+        f"<div style='background:{SURFACE};border:1px solid {HAIRLINE};border-top:2px solid {INK};"
+        f"display:grid;grid-template-columns:repeat(4,1fr);margin:6px 0 12px'>{cells}</div>"
+    )
 
 
 def tab_data_quality(
@@ -16,12 +52,18 @@ def tab_data_quality(
     dq_anomalies: pd.DataFrame,
     evolution: pd.DataFrame,
     health: pd.DataFrame,
+    *,
+    df: pd.DataFrame | None = None,
+    team_seasons: pd.DataFrame | None = None,
+    careers: pd.DataFrame | None = None,
+    jersey_df: pd.DataFrame | None = None,
 ) -> None:
-    st.subheader("8-Dimension Data Quality & Pipeline Telemetry")
+    st.subheader("Data Quality & Pipeline Telemetry")
     st.caption(
-        "Automated Bronze-to-Gold SQL audit mirroring enterprise data-quality governance: "
-        "raw Opta anomalies are isolated in Bronze, audited across 8 dimensions, and cleaned cleanly in dbt Silver/Gold models."
+        "Automated Bronze-to-Gold SQL audit: raw Opta anomalies are isolated in Bronze, reconciled in dbt Silver, "
+        "scored across 8 dimensions, and published into materialized Gold marts."
     )
+    st.html(_medallion_banner_html(df, team_seasons, careers, jersey_df))
 
     overall = float(dq_dims["score"].mean()) if len(dq_dims) else 100.0
     total_failed = int(dq_checks["failed_rows"].sum()) if len(dq_checks) else 0

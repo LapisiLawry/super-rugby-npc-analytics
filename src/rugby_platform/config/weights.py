@@ -110,7 +110,25 @@ ARCHETYPES = {
 }
 
 LEGENDS = {
-    "Kieran Read, 2014–2016 (#8)": (
+    "Dane Coles, 2014-2016 (#2)": (
+        "Dane Coles",
+        [2014, 2015, 2016],
+        {
+            "carries": 3, "metres": 3, "clean_breaks": 2.5, "defenders_beaten": 2.5,
+            "offloads": 2.5, "passes": 2, "tackles": 2, "true_tackle_pct": 1.5,
+            "turnovers_won": 1.5, "lineout_actions": 1, "kicks_from_hand": 0.2,
+        },
+    ),
+    "Brodie Retallick, 2014-2017 (#4/#5)": (
+        "Brodie Retallick",
+        [2014, 2015, 2016, 2017],
+        {
+            "lineout_actions": 3.5, "tackles": 3, "true_tackle_pct": 2, "carries": 2.5,
+            "metres": 2, "offloads": 2.5, "passes": 2, "turnovers_won": 2,
+            "defenders_beaten": 1.5, "kicks_from_hand": 0.1,
+        },
+    ),
+    "Kieran Read, 2014-2016 (#8)": (
         "Kieran Read",
         [2014, 2015, 2016],
         {
@@ -118,7 +136,7 @@ LEGENDS = {
             "metres": 1.5, "tackles": 1.5, "turnovers_won": 1.5, "kicks_from_hand": 0.1,
         },
     ),
-    "Jerome Kaino, 2014–2016 (#6)": (
+    "Jerome Kaino, 2014-2016 (#6)": (
         "Jerome Kaino",
         [2014, 2015, 2016],
         {
@@ -127,7 +145,7 @@ LEGENDS = {
             "kicks_from_hand": 0.1,
         },
     ),
-    "Richie McCaw, 2014–2015 (#7)": (
+    "Richie McCaw, 2014-2015 (#7)": (
         "Richie McCaw",
         [2014, 2015],
         {
@@ -135,12 +153,60 @@ LEGENDS = {
             "lineout_actions": 1.5, "carries": 1.2, "kicks_from_hand": 0.1,
         },
     ),
-    "Ardie Savea, 2016–2019 (#7/#8)": (
+    "Ardie Savea, 2016-2019 (#7/#8)": (
         "Ardie Savea",
         [2016, 2017, 2018, 2019],
         {
             "defenders_beaten": 3.5, "carries": 3, "metres": 3, "clean_breaks": 2.5,
             "turnovers_won": 2.5, "tackles": 2, "offloads": 1.5, "kicks_from_hand": 0.1,
+        },
+    ),
+    "Aaron Smith, 2014-2017 (#9)": (
+        "Aaron Smith",
+        [2014, 2015, 2016, 2017],
+        {
+            "passes": 4, "try_assist": 3, "kicks_from_hand": 2.5, "clean_breaks": 2,
+            "tries": 1.5, "defenders_beaten": 1.5, "tackles": 1.5, "true_tackle_pct": 1,
+        },
+    ),
+    "Daniel Carter, 2010-2015 (#10)": (
+        "Daniel Carter",
+        [2010, 2011, 2012, 2013, 2015],
+        {
+            "passes": 3, "kicks_from_hand": 3.5, "try_assist": 3, "defenders_beaten": 2,
+            "carries": 2, "metres": 2, "clean_breaks": 1.8, "tackles": 2, "true_tackle_pct": 1.5,
+        },
+    ),
+    "Beauden Barrett, 2016-2018 (#10/#15)": (
+        "Beauden Barrett",
+        [2016, 2017, 2018],
+        {
+            "clean_breaks": 3.5, "defenders_beaten": 3, "metres": 3, "tries": 3,
+            "try_assist": 3, "kicks_from_hand": 2.5, "passes": 2.5, "offloads": 2,
+        },
+    ),
+    "Ma'a Nonu, 2011-2015 (#12)": (
+        "Ma'a Nonu",
+        [2011, 2012, 2013, 2014, 2015],
+        {
+            "carries": 3, "metres": 3, "defenders_beaten": 3.5, "clean_breaks": 2.5,
+            "offloads": 2.5, "passes": 2, "try_assist": 1.5, "tackles": 2, "true_tackle_pct": 1.5,
+        },
+    ),
+    "Conrad Smith, 2011-2015 (#13)": (
+        "Conrad Smith",
+        [2011, 2012, 2013, 2014, 2015],
+        {
+            "tackles": 3, "true_tackle_pct": 3, "passes": 3, "try_assist": 2.5,
+            "offloads": 2, "clean_breaks": 2, "metres": 2, "turnovers_won": 1.5,
+        },
+    ),
+    "Ben Smith, 2013-2016 (#15)": (
+        "Ben Smith",
+        [2013, 2014, 2015, 2016],
+        {
+            "metres": 3.5, "defenders_beaten": 3.5, "clean_breaks": 3, "carries": 2.5,
+            "tries": 2.5, "offloads": 2, "passes": 2, "kicks_from_hand": 1.5, "true_tackle_pct": 1.5,
         },
     ),
 }
