@@ -59,9 +59,22 @@ def test_ones_to_watch_xv_engine(synthetic_warehouse: dict[str, Path]) -> None:
     otw_ids = {p["player_id"] for p in board["ones_to_watch"]}
     for item in board["top_performers"]:
         assert item["is_dual"] == (item["player_id"] in otw_ids)
+    tier_order = {"Rising Star": 0, "Diamond Prospect": 1, "One To Watch": 2}
+    prev_rank = -1
+    diamond_count = 0
     for item in board["ones_to_watch"]:
         assert item["is_dual"] == (item["player_id"] in top_ids)
-        assert item["otw_tier"] in {"Rising Star", "Diamond Prospect", "One To Watch"}
+        assert item["otw_tier"] in tier_order
+        assert isinstance(item["signals"], dict) and len(item["signals"]) == 5
+        assert item["signal_count"] == sum(item["signals"].values())
+        if item["minutes"] < 250:
+            assert item["otw_tier"] != "Diamond Prospect"
+        if item["otw_tier"] == "Diamond Prospect":
+            diamond_count += 1
+        assert tier_order[item["otw_tier"]] >= prev_rank
+        prev_rank = tier_order[item["otw_tier"]]
+    assert diamond_count <= 3
+    assert board["rs_cutoff"] >= 0 and board["qual_pool_n"] >= 0
     assert board["top_performers"]
     assert board["ones_to_watch"]
     assert all(p.get("otw_reason") for p in board["ones_to_watch"])

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pandas as pd
 
@@ -131,11 +133,22 @@ def _row_view(r: pd.Series, role_df: pd.DataFrame, extra: dict | None = None) ->
     return out
 
 
+def _pick_reason(signals: dict[str, bool], elite_base: bool, has_twin: bool, is_rs: bool) -> str:
+    for sig, lbl in (("Low-Min Spark", "Low-Min Spark"), ("Cross-Comp", "Cross-Comp Star"), ("Growth", "High-Growth Riser"), ("U23", "U23 Breakout")):
+        if signals[sig]:
+            return lbl
+    if has_twin and not elite_base:
+        return "Star-Twin Upside"
+    if signals["Elite Underlying"]:
+        return "Elite Underlying"
+    return "Rising Star" if is_rs else "Rising Prospect"
+
+
 def build_otw_board(
     df: pd.DataFrame, feat_df: pd.DataFrame, role_df: pd.DataFrame, arch: pd.DataFrame | None,
     competition: str, year: int, jersey: int, min_mins: int = 300, top_n: int = 10,
 ) -> dict:
-    """Build Top 10 Performers and 3-tier Ones To Watch lists (Rising Star / Diamond / OTW)."""
+    """Build Top 10 Performers and transparent 3-tier OTW lists (Rising Star / Diamond / OTW)."""
     season_df = df[df["year"] == year] if competition == "Both" else df[(df["year"] == year) & (df["competition"] == competition)]
     pool, pool_note = filter_jersey_pool(season_df, jersey, arch=arch)
     career_mins = df.groupby("player_id")["minutes_played_total"].sum().to_dict()
@@ -143,11 +156,13 @@ def build_otw_board(
     npc_proof = _cross_comp_npc_proof(df, year)
 
     qual = pool[(pool["minutes_played_total"] >= min_mins) & pool["impact_rating"].notna()].sort_values("impact_rating", ascending=False)
+    n_qual = len(qual)
+    rs_cutoff = 10 if n_qual >= 40 else (max(2, math.ceil(n_qual * 0.25)) if n_qual > 0 else 0)
+    rs_pids = set(qual.head(rs_cutoff)["player_id"])
     top_rows = qual.head(top_n)
     top_rank_by_pid = {r["player_id"]: idx + 1 for idx, (_, r) in enumerate(top_rows.iterrows())}
     top_list = [_row_view(r, role_df, {"rank": idx + 1, "is_dual": False, "otw_tier": ""}) for idx, (_, r) in enumerate(top_rows.iterrows())]
 
-    # Evaluate ALL jersey players >=100m so top young performers can ALSO hold Dual TOP+OTW status
     cand_pool = pool[pool["minutes_played_total"] >= 100].copy()
     if cand_pool.empty:
         cand_pool = pool[pool["minutes_played_total"] >= 80].copy()
@@ -160,7 +175,7 @@ def build_otw_board(
             trait_pcts[col] = pool[col].map(lambda v: float((vals <= v).mean() * 100.0) if pd.notna(v) else np.nan)
 
     sr_star_ids = set(df[(df["competition"] == "Super Rugby") & (df["minutes_played_total"] >= 300) & (df.get("impact_rating", pd.Series(0)) >= 70)]["row_id"])
-    scored = []
+    cands = []
     for _, r in cand_pool.iterrows():
         age = float(r["age"]) if pd.notna(r.get("age")) else 24.0
         mins = float(r["minutes_played_total"])
@@ -174,44 +189,37 @@ def build_otw_board(
         if (age > 24.5 or c_mins >= 2500) and not is_breakout:
             continue
 
-        youth_sig = max(0.0, (24.5 - age) * 6.5) + max(0.0, p80 - 45.0) * 0.75 if age <= 24.0 else max(0.0, p80 - 52.0) * 0.45
-        spark_sig = (max(0.0, p80 - 52.0) * 1.15) if mins < min_mins else 0.0
-        growth_sig = max(0.0, yoy_p80 * 1.2) + (max(0.0, yoy_m / 25.0) if p80 >= 52 else 0.0)
-        cc_bonus, cc_note = npc_proof.get(str(r["player_id"]), (0.0, "")) if r["competition"] == "Super Rugby" else (0.0, "")
-
+        cc_note = npc_proof.get(str(r["player_id"]), (0.0, ""))[1] if r["competition"] == "Super Rugby" else ""
         weights = POSITION_AREA_WEIGHTS.get(str(r.get("rating_group") or r["pos_group"]), {})
         elite_areas = sum(1 for area, w in weights.items() if w > 0 and pd.notna(r.get(f"area_{area}")) and float(r[f"area_{area}"]) >= 80.0)
         standout_traits = [
             lbl for col, lbl in UNDERLYING_TRAITS
             if col in trait_pcts and pd.notna(trait_pcts[col].get(r.name, np.nan)) and float(trait_pcts[col].loc[r.name]) >= 84.0
         ]
-        total_score = youth_sig + spark_sig + growth_sig + elite_areas * 5.0 + len(standout_traits) * 3.5 + cc_bonus
+        pre_sigs = {
+            "Low-Min Spark": mins < min_mins and p80 >= 58.0,
+            "Cross-Comp": bool(cc_note),
+            "Growth": yoy_p80 >= 8.0 or (yoy_m >= 150 and p80 >= 52.0),
+            "U23": age <= 23.0,
+            "Elite Underlying": len(standout_traits) >= 2 or elite_areas >= 2,
+        }
+        is_rs = (r["player_id"] in rs_pids) and (age <= 24.5) and (c_mins < 2500)
+        pre_count = sum(pre_sigs.values())
+        if not (is_rs or pre_count >= 1):
+            continue
+        cands.append(((1 if is_rs else 0, pre_count, 1 if mins >= 250 else 0, p80), is_rs, pre_sigs, yoy_p80, yoy_m, c_mins, standout_traits, cc_note, r))
 
-        if mins < min_mins and p80 >= 58.0:
-            reason = "Low-Min Spark"
-        elif cc_note and age <= 24.5:
-            reason = "Cross-Comp Star"
-        elif yoy_p80 >= 10.0 or (yoy_m >= 150 and p80 >= 54.0):
-            reason = "High-Growth Riser"
-        elif age <= 22.8 and p80 >= 52.0:
-            reason = "U23 Breakout"
-        elif standout_traits or elite_areas >= 2:
-            reason = "Elite Underlying"
-        else:
-            reason = "Rising Prospect"
-        scored.append((total_score, reason, yoy_p80, yoy_m, c_mins, standout_traits, cc_note, r))
-
-    if not scored:
-        fallback = cand_pool[~cand_pool["player_id"].isin(top_rank_by_pid)].head(top_n)
-        for _, r in fallback.iterrows():
+    if not cands:
+        for _, r in cand_pool[~cand_pool["player_id"].isin(top_rank_by_pid)].head(top_n).iterrows():
             p80 = float(r["rating_per80"]) if pd.notna(r.get("rating_per80")) else 50.0
             c_mins = float(career_mins.get(r["player_id"], r["minutes_played_total"]))
-            scored.append((p80, "Next Best in Pool", 0.0, 0.0, c_mins, [], "", r))
+            empty_sigs = {"Low-Min Spark": False, "Cross-Comp": False, "Growth": False, "U23": False, "Elite Underlying": False}
+            cands.append(((0, 0, 1 if r["minutes_played_total"] >= 250 else 0, p80), False, empty_sigs, 0.0, 0.0, c_mins, [], "", r))
 
-    scored.sort(key=lambda x: x[0], reverse=True)
-    otw_list = []
-    for base_score, reason, yoy_p80, yoy_m, c_mins, traits, cc_note, r in scored[: max(top_n + 4, 14)]:
-        star_twin, bonus = "", 0.0
+    cands.sort(key=lambda x: x[0], reverse=True)
+    items = []
+    for _, is_rs, pre_sigs, yoy_p80, yoy_m, c_mins, traits, cc_note, r in cands[: max(top_n + 8, 18)]:
+        star_twin = ""
         try:
             vec = target_vector(df, feat_df, [r["row_id"]], SIMILARITY_CORE_FEATURES)
             matches = find_similar(
@@ -222,35 +230,48 @@ def build_otw_board(
             if not stars.empty:
                 st0 = stars.iloc[0]
                 star_twin = f"{st0['Player']} '{str(st0['Season'])[2:]} ({st0['Similarity %']}%)"
-                bonus = 6.0 if st0["Match Strength"] == "Near Twin" else 3.5
-                if reason == "Rising Prospect":
-                    reason = "Star-Twin Upside"
         except Exception:
             pass
+
+        elite_base = pre_sigs["Elite Underlying"]
+        signals = dict(pre_sigs, **{"Elite Underlying": elite_base or bool(star_twin)})
+        sig_count = int(sum(signals.values()))
         pid = r["player_id"]
-        is_dual = pid in top_rank_by_pid
-        score_tot = round(base_score + bonus, 1)
+        mins = float(r["minutes_played_total"])
         view = _row_view(r, role_df, {
-            "otw_score": score_tot, "otw_reason": reason,
+            "otw_reason": _pick_reason(signals, elite_base, bool(star_twin), is_rs),
+            "signals": signals, "signal_count": sig_count, "signal_total": 5,
+            "diamond_capped": False, "under_250_guard": (not is_rs and mins < 250 and sig_count >= 3),
+            "rs_cutoff": rs_cutoff, "qual_pool_n": n_qual,
             "yoy_p80_delta": round(yoy_p80, 1), "yoy_mins_delta": round(yoy_m, 0),
             "career_mins": int(c_mins), "star_twin": star_twin, "standout_traits": traits[:3],
-            "cross_comp_note": cc_note, "is_dual": is_dual, "top_rank": top_rank_by_pid.get(pid),
+            "cross_comp_note": cc_note, "is_dual": pid in top_rank_by_pid, "top_rank": top_rank_by_pid.get(pid),
+            "otw_tier": "Rising Star" if is_rs else "One To Watch",
         })
-        p80_val, ovr_val = view["rating_per80"], view["sports_ovr"]
-        if is_dual and ovr_val >= 78.0:
-            otw_tier = "Rising Star"
-        elif p80_val >= 66.0 or (score_tot >= 58.0 and p80_val >= 52.0) or (bool(cc_note) and p80_val >= 58.0):
-            otw_tier = "Diamond Prospect"
-        else:
-            otw_tier = "One To Watch"
-        view["otw_tier"] = otw_tier
-        otw_list.append((base_score + bonus, view))
+        items.append((is_rs, view))
 
-    otw_list.sort(key=lambda x: x[0], reverse=True)
-    final_otw = [item for _, item in otw_list[:top_n]]
+    diamond_cands = sorted(
+        [v for is_rs, v in items if (not is_rs) and v["minutes"] >= 250 and v["signal_count"] >= 3],
+        key=lambda v: (-v["signal_count"], -v["rating_per80"], -v["sports_ovr"]),
+    )
+    for idx, v in enumerate(diamond_cands):
+        if idx < 3:
+            v["otw_tier"] = "Diamond Prospect"
+        else:
+            v["diamond_capped"] = True
+
+    tier_order = {"Rising Star": 0, "Diamond Prospect": 1, "One To Watch": 2}
+    final_otw = sorted(
+        [v for _, v in items],
+        key=lambda v: (tier_order[v["otw_tier"]], -v["signal_count"], -v["rating_per80"], -v["sports_ovr"]),
+    )[:top_n]
     tier_by_pid = {item["player_id"]: item["otw_tier"] for item in final_otw}
     for top_item in top_list:
         top_item["otw_tier"] = tier_by_pid.get(top_item["player_id"], "")
         top_item["is_dual"] = top_item["player_id"] in tier_by_pid
 
-    return {"jersey_meta": XV_POSITIONS[jersey], "pool_note": pool_note, "top_performers": top_list, "ones_to_watch": final_otw}
+    return {
+        "jersey_meta": XV_POSITIONS[jersey], "pool_note": pool_note,
+        "rs_cutoff": rs_cutoff, "qual_pool_n": n_qual,
+        "top_performers": top_list, "ones_to_watch": final_otw,
+    }

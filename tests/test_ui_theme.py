@@ -87,18 +87,29 @@ def test_almanac_theme_cards_and_charts(synthetic_warehouse: dict[str, Path]) ->
     row_elite["sports_ovr"] = 92.0
     row_elite["all_time_pos_pct"] = 97.0
     narrative = build_scout_narrative(row_elite, dossier_freak)
+    sample_sigs = {"Low-Min Spark": False, "Cross-Comp": True, "Growth": True, "U23": True, "Elite Underlying": False}
     rising_html = otw_player_card_html(
         df, row_elite, dossier_freak, narrative,
-        {"otw_reason": "U23 Breakout", "otw_tier": "Rising Star", "cross_comp_note": "2026 NPC: OVR 91"},
+        {
+            "otw_reason": "U23 Breakout", "otw_tier": "Rising Star", "cross_comp_note": "2026 NPC: OVR 91",
+            "signals": sample_sigs, "signal_count": 3, "signal_total": 5, "rs_cutoff": 4, "qual_pool_n": 15,
+        },
     )
-    assert "RISING STAR" in rising_html
+    assert "⭐ RISING STAR" in rising_html
+    assert "RISING STAR EVIDENCE · TOP 4 OF 15 · 3/5 SIGNALS" in rising_html
+    assert "✓ Growth" in rising_html
     assert "Cross-Comp Proof" in rising_html
     assert "Scout Verdict" in rising_html
 
     diamond_html = otw_player_card_html(
-        df, row_elite, dossier_freak, narrative, {"otw_reason": "Low-Min Spark", "otw_tier": "Diamond Prospect"}
+        df, row_elite, dossier_freak, narrative,
+        {
+            "otw_reason": "High-Growth Riser", "otw_tier": "Diamond Prospect",
+            "signals": sample_sigs, "signal_count": 3, "signal_total": 5,
+        },
     )
-    assert "DIAMOND PROSPECT" in diamond_html
+    assert "💎 DIAMOND PROSPECT" in diamond_html
+    assert "PROSPECT EVIDENCE · 3/5 SIGNALS" in diamond_html
 
     summary_html = pitch_summary_html(
         {"label": "Number 8"},

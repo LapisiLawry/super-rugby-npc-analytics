@@ -34,25 +34,32 @@ def build_scout_narrative(row: pd.Series, dossier: dict, otw_meta: dict | None =
     at_pct = float(row["all_time_pos_pct"]) if pd.notna(row.get("all_time_pos_pct")) else rpct
 
     otw_tier = otw_meta.get("otw_tier", "") if otw_meta else ""
-    if otw_tier == "Rising Star" or (otw_meta and otw_meta.get("is_dual")):
+    sigs = (otw_meta.get("signals") or {}) if otw_meta else {}
+    ticked = [k for k, v in sigs.items() if v]
+    sig_n = int(otw_meta.get("signal_count", len(ticked))) if otw_meta else 0
+    sig_tot = int(otw_meta.get("signal_total", 5)) if otw_meta else 5
+    sig_txt = f"{sig_n}/{sig_tot} signals: {', '.join(ticked)}" if ticked else f"{sig_n}/{sig_tot} signals"
+
+    if otw_tier == "Rising Star":
         rank = otw_meta.get("top_rank", "")
-        rk_txt = f"#{rank} at his position and " if rank else ""
+        pool_n = otw_meta.get("qual_pool_n", "")
+        rs_cut = otw_meta.get("rs_cutoff", "")
+        rk_txt = f"#{rank} of {pool_n} (Top {rs_cut}), " if rank and pool_n else (f"#{rank} at his position, " if rank else "")
         s1 = (
-            f"A Rising Star ({rk_txt}'{otw_meta.get('otw_reason', 'Rising')}'), "
-            f"this {age_txt}{ptype} for {team} ({yr} {comp}) pairs current Top 10 star output (OVR {ovr:.0f}) "
+            f"A Rising Star ({rk_txt}{sig_txt}), "
+            f"this {age_txt}{ptype} for {team} ({yr} {comp}) pairs qualifying top-tier output (OVR {ovr:.0f}, {p80:.0f} Per-80) "
             f"with major All Blacks upside across {mins} minutes."
         )
     elif otw_tier == "Diamond Prospect":
-        reason = otw_meta.get("otw_reason", "Elite Upside")
         s1 = (
-            f"A Diamond Prospect for {team} ({yr} {comp}), {name} flashes high-ceiling upside "
-            f"under '{reason}' with a {p80:.0f} Per-80 rating across {mins} minutes (OVR {ovr:.0f})."
+            f"A Diamond Prospect ({sig_txt}) for {team} ({yr} {comp}), {name} brings high-ceiling upside "
+            f"with a {p80:.0f} Per-80 rating across {mins} minutes (OVR {ovr:.0f})."
         )
     elif otw_meta:
-        reason = otw_meta.get("otw_reason", "Rising Prospect")
+        guard = " [under 250m floor]" if otw_meta.get("under_250_guard") else ""
         s1 = (
             f"A {age_txt}{ptype} for {team} ({yr} {comp}), {name} earns a One To Watch nod "
-            f"under '{reason}' with a {p80:.0f} Per-80 rating across {mins} minutes (OVR {ovr:.0f})."
+            f"({sig_txt}{guard}) with a {p80:.0f} Per-80 rating across {mins} minutes (OVR {ovr:.0f})."
         )
     elif freak:
         s1 = (

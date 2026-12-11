@@ -131,6 +131,25 @@ def _twin_block_html(dossier: dict, otw_meta: dict | None) -> str:
     return f"<div class='oc-twins'><div class='oc-h'>Closest Fluid Twins &amp; Proof</div>{body}{cc_html}</div>"
 
 
+def _signals_block_html(otw_meta: dict | None) -> str:
+    sigs = otw_meta.get("signals") if otw_meta else None
+    if not isinstance(sigs, dict) or not sigs:
+        return ""
+    cnt = int(otw_meta.get("signal_count", sum(sigs.values())))
+    tot = int(otw_meta.get("signal_total", len(sigs)))
+    hdr = f"RISING STAR EVIDENCE · TOP {otw_meta['rs_cutoff']} OF {otw_meta['qual_pool_n']} · {cnt}/{tot} SIGNALS" if otw_meta.get("otw_tier") == "Rising Star" and otw_meta.get("rs_cutoff") else f"PROSPECT EVIDENCE · {cnt}/{tot} SIGNALS"
+    chips = "".join(
+        f"<span class='{'oc-sig-on' if v else 'oc-sig-off'}'>{'✓' if v else '✗'} {html.escape(k)}</span>"
+        for k, v in sigs.items()
+    )
+    note = (
+        "<div class='oc-sig-note'>Under 250m floor: held in 👀 One To Watch until sample grows.</div>"
+        if otw_meta.get("under_250_guard")
+        else ("<div class='oc-sig-note'>Top-3 per position Diamond cap reached.</div>" if otw_meta.get("diamond_capped") else "")
+    )
+    return f"<div class='oc-sigs'><div class='oc-h'>{html.escape(hdr)}</div><div class='oc-sig-row'>{chips}</div>{note}</div>"
+
+
 def otw_player_card_html(
     df: pd.DataFrame, row: pd.Series, dossier: dict, narrative: str, otw_meta: dict | None = None
 ) -> str:
@@ -167,11 +186,11 @@ def otw_player_card_html(
     pills = []
     otw_tier = str(otw_meta.get("otw_tier") or "") if otw_meta else ""
     if otw_tier == "Rising Star":
-        pills.append("<span class='oc-rising'>RISING STAR</span>")
+        pills.append("<span class='oc-rising'>⭐ RISING STAR</span>")
     elif otw_tier == "Diamond Prospect":
-        pills.append("<span class='oc-diamond'>DIAMOND PROSPECT</span>")
+        pills.append("<span class='oc-diamond'>💎 DIAMOND PROSPECT</span>")
     elif otw_tier == "One To Watch":
-        pills.append("<span class='oc-otw-green'>ONE TO WATCH</span>")
+        pills.append("<span class='oc-otw-green'>👀 ONE TO WATCH</span>")
     if str(dossier.get("freak_tag") or "").strip():
         pills.append("<span class='oc-freak'>STATISTICAL FREAK</span>")
     if str(dossier.get("player_type_tag") or "").strip():
@@ -219,7 +238,11 @@ def otw_player_card_html(
         f".oc-meta{{font-family:{FONT_MONO};font-size:11px;color:{MUTED};line-height:1.45}}"
         f".oc-idx{{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"
         f"padding:8px 0;border-bottom:1px solid {HAIRLINE};font-family:{FONT_MONO};font-size:11px;color:{MUTED}}}"
-        f".oc-idx b{{color:{INK}}}.oc-bars{{padding:12px 0;border-bottom:1px solid {HAIRLINE}}}"
+        f".oc-idx b{{color:{INK}}}.oc-sigs{{padding:10px 0;border-bottom:1px solid {HAIRLINE}}}"
+        f".oc-sig-row{{display:flex;flex-wrap:wrap;gap:5px}}"
+        f".oc-sig-on{{background:#E6F0EB;color:{POUNAMU};border:1px solid {POUNAMU};font-family:{FONT_MONO};font-size:10px;font-weight:700;padding:2px 6px;border-radius:3px}}"
+        f".oc-sig-off{{background:{CANVAS};color:{MUTED};border:1px solid {HAIRLINE};font-family:{FONT_MONO};font-size:10px;padding:2px 6px;border-radius:3px}}"
+        f".oc-sig-note{{margin-top:5px;font-family:{FONT_MONO};font-size:10px;color:{MUTED}}}.oc-bars{{padding:12px 0;border-bottom:1px solid {HAIRLINE}}}"
         f".oc-ra{{display:flex;align-items:center;gap:8px;font-size:11px;margin:4px 0}}"
         f".oc-rl{{width:94px;color:{INK}}}.oc-rt{{flex:1;height:6px;background:{LINEN};border-radius:2px;display:block}}"
         f".oc-rf{{display:block;height:6px;border-radius:2px}}.oc-rn{{width:24px;text-align:right;font-family:{FONT_MONO};color:{INK}}}"
@@ -238,6 +261,7 @@ def otw_player_card_html(
         f"{at_line}<br>{age_s} · {bio_html} · {int(row['total_games'])} gms · {int(row['minutes_played_total'])} mins</div></div>"
         f"<div class='oc-idx'><span>50-CENTERED IMPACT INDEX</span>"
         f"<span><b>{imp:.0f}</b> Impact · <b>{p80:.0f}</b> Per 80 · <b>{tot:.0f}</b> Season Total</span></div>"
+        f"{_signals_block_html(otw_meta)}"
         f"<div class='oc-bars'><div class='oc-h'>Position Rating Areas</div>{''.join(bars)}</div>"
         f"<div class='oc-sw'><div><div class='oc-h'>Strengths</div>{strengths_html}</div>"
         f"<div><div class='oc-h'>Watch-Outs</div>{weak_html}</div></div>"

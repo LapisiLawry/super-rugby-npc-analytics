@@ -57,10 +57,10 @@ def pitch_summary_html(jersey_meta: dict, top_list: list[dict], otw_list: list[d
         f"<div style='font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:{MUTED};margin-bottom:6px'>"
         f"Jersey Depth Snapshot · {html.escape(jersey_meta['label'])}</div>"
         f"<div style='display:grid;grid-template-columns:repeat(4,1fr);gap:8px;font-family:{FONT_MONO};font-size:12px'>"
-        f"<div><b style='font-size:18px;color:{OCHRE}'>{rs_n}</b><br><span style='color:{MUTED};font-size:10px'>RISING STARS</span></div>"
-        f"<div><b style='font-size:18px;color:{DIAMOND}'>{dm_n}</b><br><span style='color:{MUTED};font-size:10px'>DIAMOND</span></div>"
-        f"<div><b style='font-size:18px;color:{POUNAMU}'>{otw_n}</b><br><span style='color:{MUTED};font-size:10px'>ONE TO WATCH</span></div>"
-        f"<div><b style='font-size:18px;color:{INK}'>{frk_n}</b><br><span style='color:{MUTED};font-size:10px'>FREAKS ★</span></div>"
+        f"<div><b style='font-size:18px;color:{OCHRE}'>{rs_n}</b><br><span style='color:{MUTED};font-size:10px'>⭐ RISING STARS</span></div>"
+        f"<div><b style='font-size:18px;color:{DIAMOND}'>{dm_n}</b><br><span style='color:{MUTED};font-size:10px'>💎 DIAMOND</span></div>"
+        f"<div><b style='font-size:18px;color:{POUNAMU}'>{otw_n}</b><br><span style='color:{MUTED};font-size:10px'>👀 ONE TO WATCH</span></div>"
+        f"<div><b style='font-size:18px;color:{INK}'>{frk_n}</b><br><span style='color:{MUTED};font-size:10px'>★ FREAKS</span></div>"
         f"</div></div>"
     )
 
@@ -97,10 +97,10 @@ def tab_ones_to_watch(
     with c_info:
         st.caption(
             f"Selected jersey: **#{active_jersey} {jmeta['label']}** ({year} {comp}). "
-            "Gold = Top 10 Rising Star · Blue = Diamond Prospect · Green = One To Watch."
+            "⭐ Rising Star = Top 25% (Top 10 if 40+) · 💎 Diamond = 3+ signals (>=250m, max 3) · 👀 OTW = 1-2 signals or <250m."
         )
 
-    sig = f"{len(df)}:{comp}:{year}:{active_jersey}:{min_mins}:v3"
+    sig = f"{len(df)}:{comp}:{year}:{active_jersey}:{min_mins}:v4"
     board = _cached_otw_board(df, feat_df, role_df, arch, comp, year, active_jersey, min_mins, sig)
     top_list, otw_list = board["top_performers"], board["ones_to_watch"]
     if board["pool_note"]:
@@ -120,7 +120,10 @@ def tab_ones_to_watch(
         st.session_state["otw_selected_row_id"] = selected_rid
 
     with col_lists:
-        st.caption("Gold = Rising Star (Top 10 + OTW) · Blue = Diamond Prospect · Green = One To Watch · ★ = Freak")
+        rs_cut, qual_n = board.get("rs_cutoff", 0), board.get("qual_pool_n", 0)
+        st.caption(
+            f"⭐ Rising Star (Top {rs_cut} of {qual_n}, <=24.5y) · 💎 Diamond (3+ signals, >=250m, max 3) · 👀 OTW · ★ Freak"
+        )
         with st.container(key="otw-lists-otw"):
             st.markdown(f"##### Top 10 Performers (Min {min_mins}m)")
             if not top_list:
@@ -128,7 +131,7 @@ def tab_ones_to_watch(
             for idx, item in enumerate(top_list):
                 star = " ★" if item.get("freak_tag") else ""
                 tier = item.get("otw_tier", "")
-                tag_txt = " · RISING STAR" if tier == "Rising Star" else (f" · {tier.upper()}" if tier else "")
+                tag_txt = " · ⭐ RISING STAR" if tier == "Rising Star" else (" · 💎 DIAMOND" if tier == "Diamond Prospect" else (" · 👀 OTW" if tier else ""))
                 imp = float(item.get("impact_rating", 50.0) or 50.0)
                 raw_ovr = item.get("sports_ovr")
                 ovr = float(raw_ovr) if pd.notna(raw_ovr) else float(max(55.0, min(99.0, 74.0 + 8.0 * (imp - 50.0) / 15.0)))
@@ -148,10 +151,10 @@ def tab_ones_to_watch(
             for idx, item in enumerate(otw_list):
                 age_txt = f"{item['age']:.0f}y" if item.get("age") is not None else "-"
                 tier = item.get("otw_tier", "One To Watch")
-                badge = "RISING STAR" if tier == "Rising Star" else "DIAMOND" if tier == "Diamond Prospect" else "OTW"
+                emoji = "⭐" if tier == "Rising Star" else "💎" if tier == "Diamond Prospect" else "👀"
                 lbl = (
-                    f"{item['player_name']} ({age_txt}, {item['minutes']}m) · "
-                    f"{badge} · {item['otw_reason']} · P80 {item['rating_per80']:.0f}"
+                    f"{emoji} {item['player_name']} ({age_txt}, {item['minutes']}m) · "
+                    f"{item.get('signal_count', 0)}/{item.get('signal_total', 5)} signals · P80 {item['rating_per80']:.0f}"
                 )
                 with st.container(key=_tier_prefix(tier, "otw", idx)):
                     if st.button(
