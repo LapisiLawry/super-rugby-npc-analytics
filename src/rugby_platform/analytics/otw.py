@@ -73,12 +73,9 @@ def filter_jersey_pool(
     if used_lineups:
         fallback, _ = _opta_fallback_pool(uncovered, jersey, arch, "") if not uncovered.empty else (season_df.iloc[0:0], "")
         pool = pd.concat([matched, fallback]).loc[lambda d: ~d.index.duplicated(keep="first")]
-        has_uncovered_seasons = not uncovered.empty and (len(uncovered) > len(matched))
-        note = (
-            f"Actual #{jersey} lineups where loaded; Opta fallback for other seasons."
-            if has_uncovered_seasons
-            else f"Actual match-day starts at #{jersey} from lineups (bench-only players matched by shirt/role)."
-        )
+        has_opta_jerseys = jersey_df is not None and "source" in jersey_df.columns and jersey_df[jersey_df["row_id"].isin(set(matched["row_id"]))]["source"].eq("opta_ru4").any()
+        src_lbl = f"Historical Opta #{jersey} (position_id)" if has_opta_jerseys else f"Actual match-day starts at #{jersey} from lineups"
+        note = f"{src_lbl}; Opta fallback for other seasons." if (not uncovered.empty and len(uncovered) > len(matched)) else f"{src_lbl} (bench-only matched by shirt/role)."
         return pool, note
     return _opta_fallback_pool(season_df, jersey, arch, XV_POSITIONS[jersey].get("note", ""))
 

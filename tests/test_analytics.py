@@ -328,3 +328,20 @@ def test_jersey_history_overrides_opta_and_keeps_bench_sparks(
     p3, _ = filter_jersey_pool(sr_slice, 3, jersey_df=jdf)
     assert prop_starter["row_id"] in set(p3["row_id"]) and prop_starter["row_id"] not in set(p1["row_id"])
     assert prop_bench["row_id"] in set(p3["row_id"]) and prop_bench["row_id"] not in set(p1["row_id"])
+
+    from rugby_platform.pipeline.ingest import duckdb_conn
+    from rugby_platform.pipeline.jersey_history import load_opta_position_ids_from_bronze
+
+    # Seed Bronze position_id_raw for a historical season and confirm sync respects existing match_lineups
+    npc_row = df[df["competition"] == "NPC"].iloc[0]
+    with duckdb_conn(db_path, read_only=False) as con:
+        con.execute(
+            "UPDATE bronze.raw_player_seasons SET position_id_raw = '7' "
+            "WHERE competition = ? AND season_year = ? AND player_id = ?",
+            [npc_row["competition"], int(npc_row["year"]), npc_row["player_id"]],
+        )
+    sync_res = load_opta_position_ids_from_bronze(db_path)
+    assert sync_res["rows_loaded"] >= 1
+    jdf2 = load_warehouse_frames(db_path)["jersey_history"]
+    assert set(jdf2[jdf2["year"] == sr_yr]["source"]) == {"match_lineups"}
+    assert player_jersey_summary(jdf2, str(npc_row["row_id"])) == "Opta Jersey: #7"

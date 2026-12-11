@@ -21,7 +21,7 @@ from rugby_platform.config import (
 )
 from rugby_platform.pipeline.dq import run_data_quality_audit
 from rugby_platform.pipeline.ingest import duckdb_conn, ingest_to_bronze
-from rugby_platform.pipeline.jersey_history import load_jersey_history_csv
+from rugby_platform.pipeline.jersey_history import load_jersey_history_csv, load_opta_position_ids_from_bronze
 from rugby_platform.pipeline.materialize import materialize_gold_analytics
 from rugby_platform.pipeline.storage import get_storage_backend
 from rugby_platform.pipeline.synthetic import generate_synthetic_dataset
@@ -119,6 +119,9 @@ def main(argv: list[str] | None = None) -> int:
     p_jh.add_argument("--year", type=int, default=2026)
     p_jh.add_argument("--db-path", type=Path, default=get_db_path())
 
+    p_soj = sub.add_parser("sync-opta-jerseys", help="Backfill historical Opta position_id rows from Bronze")
+    p_soj.add_argument("--db-path", type=Path, default=get_db_path())
+
     args = parser.parse_args(argv)
 
     if args.command == "generate-synthetic":
@@ -148,6 +151,9 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "load-jerseys":
         res = load_jersey_history_csv(args.csv, args.db_path, competition=args.competition, year=args.year)
         print(f"[load-jerseys] {res}")
+    elif args.command == "sync-opta-jerseys":
+        res = load_opta_position_ids_from_bronze(args.db_path)
+        print(f"[sync-opta-jerseys] {res}")
     return 0
 
 
