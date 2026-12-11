@@ -40,11 +40,18 @@ def build_scout_narrative(row: pd.Series, dossier: dict, otw_meta: dict | None =
     sig_tot = int(otw_meta.get("signal_total", 5)) if otw_meta else 5
     sig_txt = f"{sig_n}/{sig_tot} signals: {', '.join(ticked)}" if ticked else f"{sig_n}/{sig_tot} signals"
 
-    if otw_tier == "Rising Star":
-        rank = otw_meta.get("top_rank", "")
-        pool_n = otw_meta.get("qual_pool_n", "")
-        rs_cut = otw_meta.get("rs_cutoff", "")
-        rk_txt = f"#{rank} of {pool_n} (Top {rs_cut}), " if rank and pool_n else (f"#{rank} at his position, " if rank else "")
+    rank = otw_meta.get("top_rank", "") if otw_meta else ""
+    pool_n = otw_meta.get("qual_pool_n", "") if otw_meta else ""
+    rs_cut = otw_meta.get("rs_cutoff", "") if otw_meta else ""
+    rk_txt = f"#{rank} of {pool_n} (Top {rs_cut}), " if rank and pool_n else (f"#{rank} at his position, " if rank else "")
+
+    if otw_tier == "Prodigy":
+        s1 = (
+            f"A Prodigy ({rk_txt}{sig_txt}), "
+            f"this {age_txt}{ptype} for {team} ({yr} {comp}) combines Top-25% current production (OVR {ovr:.0f}, {p80:.0f} Per-80) "
+            f"with full U24 Diamond upside across {mins} minutes."
+        )
+    elif otw_tier == "Rising Star":
         s1 = (
             f"A top-25% young standout ({rk_txt}{sig_txt}), "
             f"this {age_txt}{ptype} for {team} ({yr} {comp}) pairs qualifying top-tier output (OVR {ovr:.0f}, {p80:.0f} Per-80) "

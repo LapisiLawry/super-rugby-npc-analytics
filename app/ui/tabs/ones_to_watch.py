@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from rugby_platform.analytics import XV_POSITIONS, build_otw_board, build_scout_narrative, scout_summary
-from ui.otw_card import DIAMOND, PITCH_CSS, otw_player_card_html
+from ui.otw_card import DIAMOND, PITCH_CSS, PRODIGY, otw_player_card_html
 from ui.theme import FONT_MONO, HAIRLINE, INK, MUTED, OCHRE, POUNAMU, SURFACE, almanac_callout_html
 
 
@@ -48,6 +48,7 @@ def render_xv_pitch(active_jersey: int, key_prefix: str, state_key: str, sel_key
 
 def pitch_summary_html(jersey_meta: dict, top_list: list[dict], otw_list: list[dict]) -> str:
     """Compact Almanac summary strip beneath the XV pitch showing tier & Freak counts."""
+    pr_n = sum(1 for p in otw_list if p.get("otw_tier") == "Prodigy")
     rs_n = sum(1 for p in otw_list if p.get("otw_tier") == "Rising Star")
     dm_n = sum(1 for p in otw_list if p.get("otw_tier") == "Diamond Prospect")
     otw_n = sum(1 for p in otw_list if p.get("otw_tier") == "One To Watch")
@@ -56,17 +57,18 @@ def pitch_summary_html(jersey_meta: dict, top_list: list[dict], otw_list: list[d
         f"<div style='background:{SURFACE};border:1px solid {HAIRLINE};border-top:2px solid {INK};padding:12px 14px;margin-top:10px'>"
         f"<div style='font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:{MUTED};margin-bottom:6px'>"
         f"Jersey Depth Snapshot · {html.escape(jersey_meta['label'])}</div>"
-        f"<div style='display:grid;grid-template-columns:repeat(4,1fr);gap:8px;font-family:{FONT_MONO};font-size:12px'>"
-        f"<div><b style='font-size:18px;color:{OCHRE}'>{rs_n}</b><br><span style='color:{MUTED};font-size:10px'>⭐ TOP 25%</span></div>"
-        f"<div><b style='font-size:18px;color:{DIAMOND}'>{dm_n}</b><br><span style='color:{MUTED};font-size:10px'>💎 DIAMOND</span></div>"
-        f"<div><b style='font-size:18px;color:{POUNAMU}'>{otw_n}</b><br><span style='color:{MUTED};font-size:10px'>ONE TO WATCH</span></div>"
-        f"<div><b style='font-size:18px;color:{INK}'>{frk_n}</b><br><span style='color:{MUTED};font-size:10px'>★ FREAKS</span></div>"
+        f"<div style='display:grid;grid-template-columns:repeat(5,1fr);gap:6px;font-family:{FONT_MONO};font-size:11px'>"
+        f"<div><b style='font-size:17px;color:{PRODIGY}'>{pr_n}</b><br><span style='color:{MUTED};font-size:9.5px'>👑 PRODIGY</span></div>"
+        f"<div><b style='font-size:17px;color:{OCHRE}'>{rs_n}</b><br><span style='color:{MUTED};font-size:9.5px'>⭐ TOP 25%</span></div>"
+        f"<div><b style='font-size:17px;color:{DIAMOND}'>{dm_n}</b><br><span style='color:{MUTED};font-size:9.5px'>💎 DIAMOND</span></div>"
+        f"<div><b style='font-size:17px;color:{POUNAMU}'>{otw_n}</b><br><span style='color:{MUTED};font-size:9.5px'>OTW</span></div>"
+        f"<div><b style='font-size:17px;color:{INK}'>{frk_n}</b><br><span style='color:{MUTED};font-size:9.5px'>★ FREAKS</span></div>"
         f"</div></div>"
     )
 
 
 def _tier_prefix(tier: str, prefix: str, idx: int) -> str:
-    slug = "rising" if tier == "Rising Star" else "diamond" if tier == "Diamond Prospect" else "otw"
+    slug = "prodigy" if tier == "Prodigy" else "rising" if tier == "Rising Star" else "diamond" if tier == "Diamond Prospect" else "otw"
     return f"tier_{slug}_{prefix}_{idx}"
 
 
@@ -97,10 +99,10 @@ def tab_ones_to_watch(
     with c_info:
         st.caption(
             f"Selected jersey: **#{active_jersey} {jmeta['label']}** ({year} {comp}). "
-            "⭐ Top 25% (Top 10 if 40+, <=24.5y) · 💎 Diamond = 3+ signals (>=250m, P80>=50, max 3) · Green = One To Watch."
+            "👑 Prodigy = Top 25% + U24 Diamond · ⭐ Top 25% (<=24.5y) · 💎 Diamond = U24, 3+ signals (>=250m, P80>=50, max 3) · Green = OTW."
         )
 
-    sig = f"{len(df)}:{comp}:{year}:{active_jersey}:{min_mins}:v5"
+    sig = f"{len(df)}:{comp}:{year}:{active_jersey}:{min_mins}:v6"
     board = _cached_otw_board(df, feat_df, role_df, arch, comp, year, active_jersey, min_mins, sig)
     top_list, otw_list = board["top_performers"], board["ones_to_watch"]
     if board["pool_note"]:
@@ -122,7 +124,7 @@ def tab_ones_to_watch(
     with col_lists:
         rs_cut, qual_n = board.get("rs_cutoff", 0), board.get("qual_pool_n", 0)
         st.caption(
-            f"⭐ Top {rs_cut} of {qual_n} (<=24.5y) · 💎 Diamond (3+ signals, >=250m, P80>=50, max 3) · Green = OTW · ★ Freak"
+            f"👑 Prodigy · ⭐ Top {rs_cut} of {qual_n} · 💎 U24 Diamond (3+ sigs, >=250m, P80>=50, max 3) · Green = OTW · ★ Freak"
         )
         with st.container(key="otw-lists-otw"):
             st.markdown(f"##### Top 10 Performers (Min {min_mins}m)")
@@ -131,7 +133,7 @@ def tab_ones_to_watch(
             for idx, item in enumerate(top_list):
                 star = " ★" if item.get("freak_tag") else ""
                 tier = item.get("otw_tier", "")
-                tag_txt = " · ⭐" if tier == "Rising Star" else (" · 💎" if tier == "Diamond Prospect" else (" · OTW" if tier else ""))
+                tag_txt = " · 👑 PRODIGY" if tier == "Prodigy" else (" · ⭐" if tier == "Rising Star" else (" · 💎" if tier == "Diamond Prospect" else (" · OTW" if tier else "")))
                 imp = float(item.get("impact_rating", 50.0) or 50.0)
                 raw_ovr = item.get("sports_ovr")
                 ovr = float(raw_ovr) if pd.notna(raw_ovr) else float(max(55.0, min(99.0, 74.0 + 8.0 * (imp - 50.0) / 15.0)))
@@ -145,13 +147,13 @@ def tab_ones_to_watch(
                         st.session_state["otw_selected_row_id"] = item["row_id"]
                         st.rerun()
 
-            st.markdown("##### Ones To Watch (3-Tier Prospect Pool)")
+            st.markdown("##### Ones To Watch (Prospect Pool)")
             if not otw_list:
                 st.caption("No emerging OTW prospects met criteria in this pool.")
             for idx, item in enumerate(otw_list):
                 age_txt = f"{item['age']:.0f}y" if item.get("age") is not None else "-"
                 tier = item.get("otw_tier", "One To Watch")
-                prefix = "⭐ " if tier == "Rising Star" else ("💎 " if tier == "Diamond Prospect" else "")
+                prefix = "👑 " if tier == "Prodigy" else ("⭐ " if tier == "Rising Star" else ("💎 " if tier == "Diamond Prospect" else ""))
                 lbl = (
                     f"{prefix}{item['player_name']} ({age_txt}, {item['minutes']}m) · "
                     f"{item.get('signal_count', 0)}/{item.get('signal_total', 5)} signals · P80 {item['rating_per80']:.0f}"

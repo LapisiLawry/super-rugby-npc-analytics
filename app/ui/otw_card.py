@@ -28,6 +28,7 @@ from ui.theme import (
 )
 
 DIAMOND = "#1D5B86"
+PRODIGY = "#5B2C6F"
 
 _CHALK_SVG = quote(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 160" preserveAspectRatio="none">'
@@ -87,28 +88,13 @@ PITCH_CSS = f"""
   min-height: 34px !important;
   border-radius: 3px !important;
 }}
-[class*="st-key-otw-lists"] button[kind="secondary"] {{
-  background-color: {SURFACE} !important;
-  color: {INK} !important;
-  border: 1px solid {HAIRLINE} !important;
-}}
-[class*="st-key-otw-lists"] [class*="st-key-tier_rising_"] button[kind="secondary"] {{
-  background-color: #FBF6EA !important;
-  border-left: 4px solid {OCHRE} !important;
-}}
-[class*="st-key-otw-lists"] [class*="st-key-tier_diamond_"] button[kind="secondary"] {{
-  background-color: #EFF5FA !important;
-  border-left: 4px solid {DIAMOND} !important;
-}}
+[class*="st-key-otw-lists"] button[kind="secondary"] {{ background-color: {SURFACE} !important; color: {INK} !important; border: 1px solid {HAIRLINE} !important; }}
+[class*="st-key-otw-lists"] [class*="st-key-tier_prodigy_"] button[kind="secondary"] {{ background-color: #F5EFF8 !important; border-left: 4px solid {PRODIGY} !important; }}
+[class*="st-key-otw-lists"] [class*="st-key-tier_rising_"] button[kind="secondary"] {{ background-color: #FBF6EA !important; border-left: 4px solid {OCHRE} !important; }}
+[class*="st-key-otw-lists"] [class*="st-key-tier_diamond_"] button[kind="secondary"] {{ background-color: #EFF5FA !important; border-left: 4px solid {DIAMOND} !important; }}
 [class*="st-key-otw-lists"] [class*="st-key-tier_otw_"] button[kind="secondary"],
-[class*="st-key-otw-lists"] [class*="st-key-freak_row_"] button[kind="secondary"] {{
-  border-left: 4px solid {POUNAMU} !important;
-}}
-[class*="st-key-otw-lists"] button[kind="primary"] {{
-  background-color: #161618 !important;
-  color: {CANVAS} !important;
-  border: 1px solid #161618 !important;
-}}
+[class*="st-key-otw-lists"] [class*="st-key-freak_row_"] button[kind="secondary"] {{ border-left: 4px solid {POUNAMU} !important; }}
+[class*="st-key-otw-lists"] button[kind="primary"] {{ background-color: #161618 !important; color: {CANVAS} !important; border: 1px solid #161618 !important; }}
 </style>
 """
 
@@ -137,7 +123,13 @@ def _signals_block_html(otw_meta: dict | None) -> str:
         return ""
     cnt = int(otw_meta.get("signal_count", sum(sigs.values())))
     tot = int(otw_meta.get("signal_total", len(sigs)))
-    hdr = f"TOP {otw_meta['rs_cutoff']} OF {otw_meta['qual_pool_n']} QUALIFIED · {cnt}/{tot} SIGNALS" if otw_meta.get("otw_tier") == "Rising Star" and otw_meta.get("rs_cutoff") else f"PROSPECT EVIDENCE · {cnt}/{tot} SIGNALS"
+    tier_k = otw_meta.get("otw_tier", "")
+    if tier_k == "Prodigy" and otw_meta.get("rs_cutoff"):
+        hdr = f"PRODIGY EVIDENCE · TOP {otw_meta['rs_cutoff']} OF {otw_meta['qual_pool_n']} · {cnt}/{tot} SIGNALS"
+    elif tier_k == "Rising Star" and otw_meta.get("rs_cutoff"):
+        hdr = f"TOP {otw_meta['rs_cutoff']} OF {otw_meta['qual_pool_n']} QUALIFIED · {cnt}/{tot} SIGNALS"
+    else:
+        hdr = f"PROSPECT EVIDENCE · {cnt}/{tot} SIGNALS"
     chips = "".join(
         f"<span class='{'oc-sig-on' if v else 'oc-sig-off'}'>{'✓' if v else '✗'} {html.escape(k)}</span>"
         for k, v in sigs.items()
@@ -185,7 +177,9 @@ def otw_player_card_html(
 
     pills = []
     otw_tier = str(otw_meta.get("otw_tier") or "") if otw_meta else ""
-    if otw_tier == "Rising Star":
+    if otw_tier == "Prodigy":
+        pills.append("<span class='oc-prodigy'>👑 PRODIGY</span>")
+    elif otw_tier == "Rising Star":
         pills.append("<span class='oc-rising'>⭐</span>")
     elif otw_tier == "Diamond Prospect":
         pills.append("<span class='oc-diamond'>💎 DIAMOND PROSPECT</span>")
@@ -226,6 +220,7 @@ def otw_player_card_html(
         f".oc-kick{{font-size:10px;font-weight:700;letter-spacing:.08em;color:{club};text-transform:uppercase}}"
         f".oc-name{{font-family:{FONT_DISPLAY};font-size:36px;line-height:1.05;color:{INK};margin:2px 0 8px}}"
         f".oc-pills{{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}}"
+        f".oc-prodigy{{background:{PRODIGY};color:{CANVAS};font-family:{FONT_MONO};font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px}}"
         f".oc-rising{{background:{OCHRE};color:{CANVAS};font-family:{FONT_MONO};font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px}}"
         f".oc-diamond{{background:{DIAMOND};color:{CANVAS};font-family:{FONT_MONO};font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px}}"
         f".oc-otw-green{{background:{POUNAMU};color:{CANVAS};font-family:{FONT_MONO};font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px}}"

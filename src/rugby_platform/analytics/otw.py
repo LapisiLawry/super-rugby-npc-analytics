@@ -136,7 +136,7 @@ def _row_view(r: pd.Series, role_df: pd.DataFrame, extra: dict | None = None) ->
 def _pick_reason(signals: dict[str, bool], low_min_spark: bool, elite_base: bool, has_twin: bool, is_rs: bool) -> str:
     if low_min_spark:
         return "Low-Min Spark"
-    for sig, lbl in (("Cross-Comp", "Cross-Comp Star"), ("Growth", "High-Growth Riser"), ("Per-80 Impact", "Per-80 Impact"), ("U23", "U23 Breakout")):
+    for sig, lbl in (("Cross-Comp", "Cross-Comp Star"), ("Growth", "High-Growth Riser"), ("Per-80 Impact", "Per-80 Impact"), ("U24", "U24 Breakout")):
         if signals[sig]:
             return lbl
     if has_twin and not elite_base:
@@ -150,10 +150,10 @@ def build_otw_board(
     df: pd.DataFrame, feat_df: pd.DataFrame, role_df: pd.DataFrame, arch: pd.DataFrame | None,
     competition: str, year: int, jersey: int, min_mins: int = 300, top_n: int = 10,
 ) -> dict:
-    """Build Top 10 Performers and transparent 3-tier OTW lists (Rising Star / Diamond / OTW)."""
+    """Build Top 10 Performers and transparent 4-tier OTW lists (Prodigy / Top 25% / Diamond / OTW)."""
     season_df = df[df["year"] == year] if competition == "Both" else df[(df["year"] == year) & (df["competition"] == competition)]
     pool, pool_note = filter_jersey_pool(season_df, jersey, arch=arch)
-    career_mins = df.groupby("player_id")["minutes_played_total"].sum().to_dict()
+    career_mins = df[df["year"] <= year].groupby("player_id")["minutes_played_total"].sum().to_dict()
     prior_p80 = _prior_p80_lookup(df, year)
     npc_proof = _cross_comp_npc_proof(df, year)
 
@@ -203,7 +203,7 @@ def build_otw_board(
             "Per-80 Impact": p80 >= 55.0,
             "Cross-Comp": bool(cc_note),
             "Growth": yoy_p80 >= 8.0 or (yoy_m >= 150 and p80 >= 52.0),
-            "U23": age <= 23.0,
+            "U24": age < 24.0,
             "Elite Underlying": len(standout_traits) >= 2 or elite_areas >= 2,
         }
         is_rs = (r["player_id"] in rs_pids) and (age <= 24.5) and (c_mins < 2500)
@@ -216,7 +216,7 @@ def build_otw_board(
         for _, r in cand_pool[~cand_pool["player_id"].isin(top_rank_by_pid)].head(top_n).iterrows():
             p80 = float(r["rating_per80"]) if pd.notna(r.get("rating_per80")) else 50.0
             c_mins = float(career_mins.get(r["player_id"], r["minutes_played_total"]))
-            empty_sigs = {"Per-80 Impact": False, "Cross-Comp": False, "Growth": False, "U23": False, "Elite Underlying": False}
+            empty_sigs = {"Per-80 Impact": False, "Cross-Comp": False, "Growth": False, "U24": False, "Elite Underlying": False}
             cands.append(((0, 0, 1 if r["minutes_played_total"] >= 250 else 0, p80), False, False, empty_sigs, 0.0, 0.0, c_mins, [], "", r))
 
     cands.sort(key=lambda x: x[0], reverse=True)
@@ -241,17 +241,20 @@ def build_otw_board(
         sig_count = int(sum(signals.values()))
         pid = r["player_id"]
         mins = float(r["minutes_played_total"])
+        age_val = float(r["age"]) if pd.notna(r.get("age")) else 24.0
         p80_r = float(r["rating_per80"]) if pd.notna(r.get("rating_per80")) else 50.0
+        is_dq = (mins >= 250) and (p80_r >= 50.0) and (age_val < 24.0) and (sig_count >= 3)
+        init_tier = "Prodigy" if (is_rs and is_dq) else ("Rising Star" if is_rs else "One To Watch")
         view = _row_view(r, role_df, {
             "otw_reason": _pick_reason(signals, low_min_spark, elite_base, bool(star_twin), is_rs), "signals": signals, "signal_count": sig_count, "signal_total": 5,
-            "diamond_capped": False, "under_250_guard": (not is_rs and mins < 250 and p80_r >= 50.0 and sig_count >= 3), "rs_cutoff": rs_cutoff, "qual_pool_n": n_qual,
+            "diamond_capped": False, "under_250_guard": (not is_rs and mins < 250 and age_val < 24.0 and p80_r >= 50.0 and sig_count >= 3), "rs_cutoff": rs_cutoff, "qual_pool_n": n_qual,
             "yoy_p80_delta": round(yoy_p80, 1), "yoy_mins_delta": round(yoy_m, 0), "career_mins": int(c_mins), "star_twin": star_twin, "standout_traits": traits[:3],
-            "cross_comp_note": cc_note, "is_dual": pid in top_rank_by_pid, "top_rank": top_rank_by_pid.get(pid), "otw_tier": "Rising Star" if is_rs else "One To Watch",
+            "cross_comp_note": cc_note, "is_dual": pid in top_rank_by_pid, "top_rank": top_rank_by_pid.get(pid), "otw_tier": init_tier,
         })
-        items.append((is_rs, view))
+        items.append((is_rs, is_dq, view))
 
     diamond_cands = sorted(
-        [v for is_rs, v in items if (not is_rs) and v["minutes"] >= 250 and v["rating_per80"] >= 50.0 and v["signal_count"] >= 3],
+        [v for is_rs, is_dq, v in items if (not is_rs) and is_dq],
         key=lambda v: (-v["signal_count"], -v["rating_per80"], -v["sports_ovr"]),
     )
     for idx, v in enumerate(diamond_cands):
@@ -260,9 +263,9 @@ def build_otw_board(
         else:
             v["diamond_capped"] = True
 
-    tier_order = {"Rising Star": 0, "Diamond Prospect": 1, "One To Watch": 2}
+    tier_order = {"Prodigy": 0, "Rising Star": 1, "Diamond Prospect": 2, "One To Watch": 3}
     final_otw = sorted(
-        [v for _, v in items],
+        [v for _, _, v in items],
         key=lambda v: (tier_order[v["otw_tier"]], -v["signal_count"], -v["rating_per80"], -v["sports_ovr"]),
     )[:top_n]
     tier_by_pid = {item["player_id"]: item["otw_tier"] for item in final_otw}

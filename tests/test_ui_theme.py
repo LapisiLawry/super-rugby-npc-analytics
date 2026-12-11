@@ -87,11 +87,22 @@ def test_almanac_theme_cards_and_charts(synthetic_warehouse: dict[str, Path]) ->
     row_elite["sports_ovr"] = 92.0
     row_elite["all_time_pos_pct"] = 97.0
     narrative = build_scout_narrative(row_elite, dossier_freak)
-    sample_sigs = {"Per-80 Impact": False, "Cross-Comp": True, "Growth": True, "U23": True, "Elite Underlying": False}
+    sample_sigs = {"Per-80 Impact": False, "Cross-Comp": True, "Growth": True, "U24": True, "Elite Underlying": False}
+    prodigy_html = otw_player_card_html(
+        df, row_elite, dossier_freak, narrative,
+        {
+            "otw_reason": "U24 Breakout", "otw_tier": "Prodigy", "cross_comp_note": "2026 NPC: OVR 91",
+            "signals": sample_sigs, "signal_count": 3, "signal_total": 5, "rs_cutoff": 4, "qual_pool_n": 15,
+        },
+    )
+    assert "👑 PRODIGY" in prodigy_html
+    assert "PRODIGY EVIDENCE · TOP 4 OF 15 · 3/5 SIGNALS" in prodigy_html
+    assert "RISING STAR" not in prodigy_html and "👀" not in prodigy_html
+
     rising_html = otw_player_card_html(
         df, row_elite, dossier_freak, narrative,
         {
-            "otw_reason": "U23 Breakout", "otw_tier": "Rising Star", "cross_comp_note": "2026 NPC: OVR 91",
+            "otw_reason": "U24 Breakout", "otw_tier": "Rising Star", "cross_comp_note": "2026 NPC: OVR 91",
             "signals": sample_sigs, "signal_count": 3, "signal_total": 5, "rs_cutoff": 4, "qual_pool_n": 15,
         },
     )
@@ -127,14 +138,19 @@ def test_almanac_theme_cards_and_charts(synthetic_warehouse: dict[str, Path]) ->
     summary_html = pitch_summary_html(
         {"label": "Number 8"},
         [{"player_id": "1", "freak_tag": "Statistical Freak"}],
-        [{"player_id": "1", "otw_tier": "Rising Star", "freak_tag": "Statistical Freak"}, {"player_id": "2", "otw_tier": "Diamond Prospect", "freak_tag": ""}],
+        [
+            {"player_id": "1", "otw_tier": "Prodigy", "freak_tag": "Statistical Freak"},
+            {"player_id": "2", "otw_tier": "Rising Star", "freak_tag": ""},
+            {"player_id": "3", "otw_tier": "Diamond Prospect", "freak_tag": ""},
+        ],
     )
+    assert "👑 PRODIGY" in summary_html
     assert "⭐ TOP 25%" in summary_html
     assert "💎 DIAMOND" in summary_html
-    assert "ONE TO WATCH" in summary_html
+    assert "OTW" in summary_html
     assert "RISING STAR" not in summary_html and "👀" not in summary_html
     assert "STATISTICAL FREAK" in rising_html
-    assert "U23 BREAKOUT" in rising_html
+    assert "U24 BREAKOUT" in rising_html
     assert "Sports OVR" in rising_html
     assert "Elite" in rising_html
     assert POUNAMU in rising_html

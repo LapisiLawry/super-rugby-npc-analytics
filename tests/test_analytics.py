@@ -59,19 +59,22 @@ def test_ones_to_watch_xv_engine(synthetic_warehouse: dict[str, Path]) -> None:
     otw_ids = {p["player_id"] for p in board["ones_to_watch"]}
     for item in board["top_performers"]:
         assert item["is_dual"] == (item["player_id"] in otw_ids)
-    tier_order = {"Rising Star": 0, "Diamond Prospect": 1, "One To Watch": 2}
+    tier_order = {"Prodigy": 0, "Rising Star": 1, "Diamond Prospect": 2, "One To Watch": 3}
     prev_rank = -1
     diamond_count = 0
     for item in board["ones_to_watch"]:
         assert item["is_dual"] == (item["player_id"] in top_ids)
         assert item["otw_tier"] in tier_order
         assert isinstance(item["signals"], dict) and len(item["signals"]) == 5
-        assert "Per-80 Impact" in item["signals"] and "Low-Min Spark" not in item["signals"]
+        assert {"Per-80 Impact", "U24"}.issubset(item["signals"])
+        assert "Low-Min Spark" not in item["signals"] and "U23" not in item["signals"]
         assert item["signal_count"] == sum(item["signals"].values())
         if item["minutes"] < 250:
-            assert item["otw_tier"] != "Diamond Prospect"
+            assert item["otw_tier"] not in {"Prodigy", "Diamond Prospect"}
+        if item["otw_tier"] in {"Prodigy", "Diamond Prospect"}:
+            assert item["minutes"] >= 250 and item["rating_per80"] >= 50.0 and item["signal_count"] >= 3
+            assert item["age"] is None or item["age"] < 24.0
         if item["otw_tier"] == "Diamond Prospect":
-            assert item["rating_per80"] >= 50.0
             diamond_count += 1
         assert tier_order[item["otw_tier"]] >= prev_rank
         prev_rank = tier_order[item["otw_tier"]]
