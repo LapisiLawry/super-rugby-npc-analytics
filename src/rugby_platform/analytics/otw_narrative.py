@@ -46,7 +46,7 @@ def build_scout_narrative(row: pd.Series, dossier: dict, otw_meta: dict | None =
         rs_cut = otw_meta.get("rs_cutoff", "")
         rk_txt = f"#{rank} of {pool_n} (Top {rs_cut}), " if rank and pool_n else (f"#{rank} at his position, " if rank else "")
         s1 = (
-            f"A Rising Star ({rk_txt}{sig_txt}), "
+            f"A top-25% young standout ({rk_txt}{sig_txt}), "
             f"this {age_txt}{ptype} for {team} ({yr} {comp}) pairs qualifying top-tier output (OVR {ovr:.0f}, {p80:.0f} Per-80) "
             f"with major All Blacks upside across {mins} minutes."
         )

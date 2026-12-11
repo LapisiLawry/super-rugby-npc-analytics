@@ -66,10 +66,12 @@ def test_ones_to_watch_xv_engine(synthetic_warehouse: dict[str, Path]) -> None:
         assert item["is_dual"] == (item["player_id"] in top_ids)
         assert item["otw_tier"] in tier_order
         assert isinstance(item["signals"], dict) and len(item["signals"]) == 5
+        assert "Per-80 Impact" in item["signals"] and "Low-Min Spark" not in item["signals"]
         assert item["signal_count"] == sum(item["signals"].values())
         if item["minutes"] < 250:
             assert item["otw_tier"] != "Diamond Prospect"
         if item["otw_tier"] == "Diamond Prospect":
+            assert item["rating_per80"] >= 50.0
             diamond_count += 1
         assert tier_order[item["otw_tier"]] >= prev_rank
         prev_rank = tier_order[item["otw_tier"]]
@@ -94,6 +96,7 @@ def test_ones_to_watch_xv_engine(synthetic_warehouse: dict[str, Path]) -> None:
     assert len(narrative.split(".")) >= 3
     assert "OVR " in narrative
     assert "Per-80" in narrative
+    assert "Rising Star" not in narrative
     assert "\u2014" not in narrative
 
     freak_narrative = build_scout_narrative(row, dict(dossier, freak_tag="Statistical Freak"))

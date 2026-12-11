@@ -137,13 +137,13 @@ def _signals_block_html(otw_meta: dict | None) -> str:
         return ""
     cnt = int(otw_meta.get("signal_count", sum(sigs.values())))
     tot = int(otw_meta.get("signal_total", len(sigs)))
-    hdr = f"RISING STAR EVIDENCE · TOP {otw_meta['rs_cutoff']} OF {otw_meta['qual_pool_n']} · {cnt}/{tot} SIGNALS" if otw_meta.get("otw_tier") == "Rising Star" and otw_meta.get("rs_cutoff") else f"PROSPECT EVIDENCE · {cnt}/{tot} SIGNALS"
+    hdr = f"TOP {otw_meta['rs_cutoff']} OF {otw_meta['qual_pool_n']} QUALIFIED · {cnt}/{tot} SIGNALS" if otw_meta.get("otw_tier") == "Rising Star" and otw_meta.get("rs_cutoff") else f"PROSPECT EVIDENCE · {cnt}/{tot} SIGNALS"
     chips = "".join(
         f"<span class='{'oc-sig-on' if v else 'oc-sig-off'}'>{'✓' if v else '✗'} {html.escape(k)}</span>"
         for k, v in sigs.items()
     )
     note = (
-        "<div class='oc-sig-note'>Under 250m floor: held in 👀 One To Watch until sample grows.</div>"
+        "<div class='oc-sig-note'>Under 250m floor: held in One To Watch until sample grows.</div>"
         if otw_meta.get("under_250_guard")
         else ("<div class='oc-sig-note'>Top-3 per position Diamond cap reached.</div>" if otw_meta.get("diamond_capped") else "")
     )
@@ -186,11 +186,11 @@ def otw_player_card_html(
     pills = []
     otw_tier = str(otw_meta.get("otw_tier") or "") if otw_meta else ""
     if otw_tier == "Rising Star":
-        pills.append("<span class='oc-rising'>⭐ RISING STAR</span>")
+        pills.append("<span class='oc-rising'>⭐</span>")
     elif otw_tier == "Diamond Prospect":
         pills.append("<span class='oc-diamond'>💎 DIAMOND PROSPECT</span>")
     elif otw_tier == "One To Watch":
-        pills.append("<span class='oc-otw-green'>👀 ONE TO WATCH</span>")
+        pills.append("<span class='oc-otw-green'>ONE TO WATCH</span>")
     if str(dossier.get("freak_tag") or "").strip():
         pills.append("<span class='oc-freak'>STATISTICAL FREAK</span>")
     if str(dossier.get("player_type_tag") or "").strip():

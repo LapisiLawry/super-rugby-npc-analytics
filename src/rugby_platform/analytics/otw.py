@@ -133,15 +133,17 @@ def _row_view(r: pd.Series, role_df: pd.DataFrame, extra: dict | None = None) ->
     return out
 
 
-def _pick_reason(signals: dict[str, bool], elite_base: bool, has_twin: bool, is_rs: bool) -> str:
-    for sig, lbl in (("Low-Min Spark", "Low-Min Spark"), ("Cross-Comp", "Cross-Comp Star"), ("Growth", "High-Growth Riser"), ("U23", "U23 Breakout")):
+def _pick_reason(signals: dict[str, bool], low_min_spark: bool, elite_base: bool, has_twin: bool, is_rs: bool) -> str:
+    if low_min_spark:
+        return "Low-Min Spark"
+    for sig, lbl in (("Cross-Comp", "Cross-Comp Star"), ("Growth", "High-Growth Riser"), ("Per-80 Impact", "Per-80 Impact"), ("U23", "U23 Breakout")):
         if signals[sig]:
             return lbl
     if has_twin and not elite_base:
         return "Star-Twin Upside"
     if signals["Elite Underlying"]:
         return "Elite Underlying"
-    return "Rising Star" if is_rs else "Rising Prospect"
+    return "Top 25% Standout" if is_rs else "Rising Prospect"
 
 
 def build_otw_board(
@@ -196,8 +198,9 @@ def build_otw_board(
             lbl for col, lbl in UNDERLYING_TRAITS
             if col in trait_pcts and pd.notna(trait_pcts[col].get(r.name, np.nan)) and float(trait_pcts[col].loc[r.name]) >= 84.0
         ]
+        low_min_spark = mins < min_mins and p80 >= 58.0
         pre_sigs = {
-            "Low-Min Spark": mins < min_mins and p80 >= 58.0,
+            "Per-80 Impact": p80 >= 55.0,
             "Cross-Comp": bool(cc_note),
             "Growth": yoy_p80 >= 8.0 or (yoy_m >= 150 and p80 >= 52.0),
             "U23": age <= 23.0,
@@ -205,20 +208,20 @@ def build_otw_board(
         }
         is_rs = (r["player_id"] in rs_pids) and (age <= 24.5) and (c_mins < 2500)
         pre_count = sum(pre_sigs.values())
-        if not (is_rs or pre_count >= 1):
+        if not (is_rs or pre_count >= 1 or low_min_spark):
             continue
-        cands.append(((1 if is_rs else 0, pre_count, 1 if mins >= 250 else 0, p80), is_rs, pre_sigs, yoy_p80, yoy_m, c_mins, standout_traits, cc_note, r))
+        cands.append(((1 if is_rs else 0, pre_count, 1 if mins >= 250 else 0, p80), is_rs, low_min_spark, pre_sigs, yoy_p80, yoy_m, c_mins, standout_traits, cc_note, r))
 
     if not cands:
         for _, r in cand_pool[~cand_pool["player_id"].isin(top_rank_by_pid)].head(top_n).iterrows():
             p80 = float(r["rating_per80"]) if pd.notna(r.get("rating_per80")) else 50.0
             c_mins = float(career_mins.get(r["player_id"], r["minutes_played_total"]))
-            empty_sigs = {"Low-Min Spark": False, "Cross-Comp": False, "Growth": False, "U23": False, "Elite Underlying": False}
-            cands.append(((0, 0, 1 if r["minutes_played_total"] >= 250 else 0, p80), False, empty_sigs, 0.0, 0.0, c_mins, [], "", r))
+            empty_sigs = {"Per-80 Impact": False, "Cross-Comp": False, "Growth": False, "U23": False, "Elite Underlying": False}
+            cands.append(((0, 0, 1 if r["minutes_played_total"] >= 250 else 0, p80), False, False, empty_sigs, 0.0, 0.0, c_mins, [], "", r))
 
     cands.sort(key=lambda x: x[0], reverse=True)
     items = []
-    for _, is_rs, pre_sigs, yoy_p80, yoy_m, c_mins, traits, cc_note, r in cands[: max(top_n + 8, 18)]:
+    for _, is_rs, low_min_spark, pre_sigs, yoy_p80, yoy_m, c_mins, traits, cc_note, r in cands[: max(top_n + 8, 18)]:
         star_twin = ""
         try:
             vec = target_vector(df, feat_df, [r["row_id"]], SIMILARITY_CORE_FEATURES)
@@ -238,20 +241,17 @@ def build_otw_board(
         sig_count = int(sum(signals.values()))
         pid = r["player_id"]
         mins = float(r["minutes_played_total"])
+        p80_r = float(r["rating_per80"]) if pd.notna(r.get("rating_per80")) else 50.0
         view = _row_view(r, role_df, {
-            "otw_reason": _pick_reason(signals, elite_base, bool(star_twin), is_rs),
-            "signals": signals, "signal_count": sig_count, "signal_total": 5,
-            "diamond_capped": False, "under_250_guard": (not is_rs and mins < 250 and sig_count >= 3),
-            "rs_cutoff": rs_cutoff, "qual_pool_n": n_qual,
-            "yoy_p80_delta": round(yoy_p80, 1), "yoy_mins_delta": round(yoy_m, 0),
-            "career_mins": int(c_mins), "star_twin": star_twin, "standout_traits": traits[:3],
-            "cross_comp_note": cc_note, "is_dual": pid in top_rank_by_pid, "top_rank": top_rank_by_pid.get(pid),
-            "otw_tier": "Rising Star" if is_rs else "One To Watch",
+            "otw_reason": _pick_reason(signals, low_min_spark, elite_base, bool(star_twin), is_rs), "signals": signals, "signal_count": sig_count, "signal_total": 5,
+            "diamond_capped": False, "under_250_guard": (not is_rs and mins < 250 and p80_r >= 50.0 and sig_count >= 3), "rs_cutoff": rs_cutoff, "qual_pool_n": n_qual,
+            "yoy_p80_delta": round(yoy_p80, 1), "yoy_mins_delta": round(yoy_m, 0), "career_mins": int(c_mins), "star_twin": star_twin, "standout_traits": traits[:3],
+            "cross_comp_note": cc_note, "is_dual": pid in top_rank_by_pid, "top_rank": top_rank_by_pid.get(pid), "otw_tier": "Rising Star" if is_rs else "One To Watch",
         })
         items.append((is_rs, view))
 
     diamond_cands = sorted(
-        [v for is_rs, v in items if (not is_rs) and v["minutes"] >= 250 and v["signal_count"] >= 3],
+        [v for is_rs, v in items if (not is_rs) and v["minutes"] >= 250 and v["rating_per80"] >= 50.0 and v["signal_count"] >= 3],
         key=lambda v: (-v["signal_count"], -v["rating_per80"], -v["sports_ovr"]),
     )
     for idx, v in enumerate(diamond_cands):
