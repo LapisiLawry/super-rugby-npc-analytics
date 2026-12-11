@@ -76,6 +76,28 @@ def _prior_p80_lookup(df: pd.DataFrame, year: int) -> dict[tuple[str, str], floa
     return {(r["player_id"], r["competition"]): float(r["rating_per80"]) for _, r in prev.dropna(subset=["rating_per80"]).iterrows()}
 
 
+def _cross_comp_npc_proof(df: pd.DataFrame, year: int) -> dict[str, tuple[float, str]]:
+    """Map Super Rugby prospects to standout same-year or prior-year NPC proof."""
+    npc = df[(df["competition"] == "NPC") & df["year"].isin([year, year - 1]) & (df["minutes_played_total"] >= 250)]
+    if npc.empty:
+        return {}
+    out: dict[str, tuple[float, str]] = {}
+    for pid, grp in npc.sort_values(["sports_ovr", "year"], ascending=[False, False]).groupby("player_id", sort=False):
+        r = grp.iloc[0]
+        imp = float(r.get("impact_rating", 50) or 50)
+        ovr = float(r["sports_ovr"]) if pd.notna(r.get("sports_ovr")) else float(np.clip(74 + 8 * (imp - 50) / 15, 55, 99))
+        sco = float(r.get("area_Scoring", 50) or 50)
+        tries = int(r.get("tries", 0) or 0)
+        if ovr >= 82.0 or (sco >= 80.0 and tries >= 2):
+            bonus = 10.0 if (ovr >= 88.0 or (sco >= 85.0 and tries >= 3)) else 6.0
+            n_s = int(round(sco))
+            suf = "th" if 10 <= n_s % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n_s % 10, "th")
+            t_lbl = "1 try" if tries == 1 else f"{tries} tries"
+            note = f"{int(r['year'])} NPC: OVR {ovr:.0f}, {n_s}{suf} Scoring ({t_lbl})"
+            out[str(pid)] = (bonus, note)
+    return out
+
+
 def _row_view(r: pd.Series, role_df: pd.DataFrame, extra: dict | None = None) -> dict:
     in_roles = r.name in role_df.index
     rinfo = role_df.loc[r.name] if in_roles else {}
@@ -100,9 +122,9 @@ def _row_view(r: pd.Series, role_df: pd.DataFrame, extra: dict | None = None) ->
         "rating_per80": round(float(r["rating_per80"]), 1) if pd.notna(r.get("rating_per80")) else 50.0,
         "rating_pct": round(rpct, 0),
         "all_time_pos_pct": round(at_pct, 0),
-        "player_type_tag": _rstr("player_type_tag", f"All-Round {r['pos_group']}"),
+        "player_type_tag": _rstr("player_type_tag", ""),
         "freak_tag": _rstr("freak_tag", ""),
-        "plays_like": _rstr("plays_like_label", f"Plays like {r['pos_group']}"),
+        "plays_like": _rstr("plays_like_label", ""),
     }
     if extra:
         out.update(extra)
@@ -111,22 +133,24 @@ def _row_view(r: pd.Series, role_df: pd.DataFrame, extra: dict | None = None) ->
 
 def build_otw_board(
     df: pd.DataFrame, feat_df: pd.DataFrame, role_df: pd.DataFrame, arch: pd.DataFrame | None,
-    competition: str, year: int, jersey: int, min_mins: int = 300, top_n: int = 7,
+    competition: str, year: int, jersey: int, min_mins: int = 300, top_n: int = 8,
 ) -> dict:
-    """Build Top Performers and Ones To Watch lists for a competition, season, and jersey (1-15)."""
+    """Build Top Performers and Ones To Watch lists, supporting Dual TOP+OTW prospects."""
     season_df = df[df["year"] == year] if competition == "Both" else df[(df["year"] == year) & (df["competition"] == competition)]
     pool, pool_note = filter_jersey_pool(season_df, jersey, arch=arch)
     career_mins = df.groupby("player_id")["minutes_played_total"].sum().to_dict()
     prior_p80 = _prior_p80_lookup(df, year)
+    npc_proof = _cross_comp_npc_proof(df, year)
 
     qual = pool[(pool["minutes_played_total"] >= min_mins) & pool["impact_rating"].notna()].sort_values("impact_rating", ascending=False)
-    top_rows = qual.head(top_n)
-    top_ids = set(top_rows["player_id"])
-    top_list = [_row_view(r, role_df, {"rank": idx + 1}) for idx, (_, r) in enumerate(top_rows.iterrows())]
+    top_rows = qual.head(min(top_n, 7))
+    top_rank_by_pid = {r["player_id"]: idx + 1 for idx, (_, r) in enumerate(top_rows.iterrows())}
+    top_list = [_row_view(r, role_df, {"rank": idx + 1, "is_dual": False}) for idx, (_, r) in enumerate(top_rows.iterrows())]
 
-    cand_pool = pool[(pool["minutes_played_total"] >= 100) & (~pool["player_id"].isin(top_ids))].copy()
+    # Evaluate ALL jersey players >=100m so top young performers can ALSO hold Dual TOP+OTW status
+    cand_pool = pool[pool["minutes_played_total"] >= 100].copy()
     if cand_pool.empty:
-        cand_pool = pool[(pool["minutes_played_total"] >= 80) & (~pool["player_id"].isin(top_ids))].copy()
+        cand_pool = pool[pool["minutes_played_total"] >= 80].copy()
 
     trait_pcts: dict[str, pd.Series] = {}
     ref_pool = pool[pool["minutes_played_total"] >= min(min_mins, 160)]
@@ -136,7 +160,6 @@ def build_otw_board(
             trait_pcts[col] = pool[col].map(lambda v: float((vals <= v).mean() * 100.0) if pd.notna(v) else np.nan)
 
     sr_star_ids = set(df[(df["competition"] == "Super Rugby") & (df["minutes_played_total"] >= 300) & (df.get("impact_rating", pd.Series(0)) >= 70)]["row_id"])
-
     scored = []
     for _, r in cand_pool.iterrows():
         age = float(r["age"]) if pd.notna(r.get("age")) else 24.0
@@ -148,12 +171,13 @@ def build_otw_board(
         yoy_p80 = (p80 - prev) if prev is not None else 0.0
 
         is_breakout = yoy_p80 >= 12.0 and c_mins < 2200 and age <= 25.5
-        if (age > 25.0 or c_mins >= 2500) and not is_breakout:
+        if (age > 24.5 or c_mins >= 2500) and not is_breakout:
             continue
 
         youth_sig = max(0.0, (24.5 - age) * 6.5) + max(0.0, p80 - 45.0) * 0.75 if age <= 24.0 else max(0.0, p80 - 52.0) * 0.45
         spark_sig = (max(0.0, p80 - 52.0) * 1.15) if mins < min_mins else 0.0
         growth_sig = max(0.0, yoy_p80 * 1.2) + (max(0.0, yoy_m / 25.0) if p80 >= 52 else 0.0)
+        cc_bonus, cc_note = npc_proof.get(str(r["player_id"]), (0.0, "")) if r["competition"] == "Super Rugby" else (0.0, "")
 
         weights = POSITION_AREA_WEIGHTS.get(str(r.get("rating_group") or r["pos_group"]), {})
         elite_areas = sum(1 for area, w in weights.items() if w > 0 and pd.notna(r.get(f"area_{area}")) and float(r[f"area_{area}"]) >= 80.0)
@@ -161,10 +185,12 @@ def build_otw_board(
             lbl for col, lbl in UNDERLYING_TRAITS
             if col in trait_pcts and pd.notna(trait_pcts[col].get(r.name, np.nan)) and float(trait_pcts[col].loc[r.name]) >= 84.0
         ]
-        total_score = youth_sig + spark_sig + growth_sig + elite_areas * 5.0 + len(standout_traits) * 3.5
+        total_score = youth_sig + spark_sig + growth_sig + elite_areas * 5.0 + len(standout_traits) * 3.5 + cc_bonus
 
         if mins < min_mins and p80 >= 58.0:
             reason = "Low-Min Spark"
+        elif cc_note and age <= 24.5:
+            reason = "Cross-Comp Star"
         elif yoy_p80 >= 10.0 or (yoy_m >= 150 and p80 >= 54.0):
             reason = "High-Growth Riser"
         elif age <= 22.8 and p80 >= 52.0:
@@ -173,17 +199,18 @@ def build_otw_board(
             reason = "Elite Underlying"
         else:
             reason = "Rising Prospect"
-        scored.append((total_score, reason, yoy_p80, yoy_m, c_mins, standout_traits, r))
+        scored.append((total_score, reason, yoy_p80, yoy_m, c_mins, standout_traits, cc_note, r))
 
-    if not scored and not cand_pool.empty:
-        for _, r in cand_pool.head(top_n).iterrows():
+    if not scored:
+        fallback = cand_pool[~cand_pool["player_id"].isin(top_rank_by_pid)].head(top_n)
+        for _, r in fallback.iterrows():
             p80 = float(r["rating_per80"]) if pd.notna(r.get("rating_per80")) else 50.0
             c_mins = float(career_mins.get(r["player_id"], r["minutes_played_total"]))
-            scored.append((p80, "Next Best in Pool", 0.0, 0.0, c_mins, [], r))
+            scored.append((p80, "Next Best in Pool", 0.0, 0.0, c_mins, [], "", r))
 
     scored.sort(key=lambda x: x[0], reverse=True)
     otw_list = []
-    for base_score, reason, yoy_p80, yoy_m, c_mins, traits, r in scored[: max(top_n + 4, 12)]:
+    for base_score, reason, yoy_p80, yoy_m, c_mins, traits, cc_note, r in scored[: max(top_n + 4, 12)]:
         star_twin, bonus = "", 0.0
         try:
             vec = target_vector(df, feat_df, [r["row_id"]], SIMILARITY_CORE_FEATURES)
@@ -200,17 +227,21 @@ def build_otw_board(
                     reason = "Star-Twin Upside"
         except Exception:
             pass
+        pid = r["player_id"]
         otw_list.append((
             base_score + bonus,
             _row_view(r, role_df, {
                 "otw_score": round(base_score + bonus, 1), "otw_reason": reason,
                 "yoy_p80_delta": round(yoy_p80, 1), "yoy_mins_delta": round(yoy_m, 0),
                 "career_mins": int(c_mins), "star_twin": star_twin, "standout_traits": traits[:3],
+                "cross_comp_note": cc_note, "is_dual": pid in top_rank_by_pid, "top_rank": top_rank_by_pid.get(pid),
             }),
         ))
 
     otw_list.sort(key=lambda x: x[0], reverse=True)
-    return {
-        "jersey_meta": XV_POSITIONS[jersey], "pool_note": pool_note,
-        "top_performers": top_list, "ones_to_watch": [item for _, item in otw_list[:top_n]],
-    }
+    final_otw = [item for _, item in otw_list[:top_n]]
+    otw_pids = {item["player_id"] for item in final_otw}
+    for top_item in top_list:
+        top_item["is_dual"] = top_item["player_id"] in otw_pids
+
+    return {"jersey_meta": XV_POSITIONS[jersey], "pool_note": pool_note, "top_performers": top_list, "ones_to_watch": final_otw}

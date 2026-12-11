@@ -25,6 +25,7 @@ from ui.tabs import (
     tab_all_time,
     tab_career,
     tab_data_quality,
+    tab_freaks_xv,
     tab_graph,
     tab_leaderboard,
     tab_legends,
@@ -185,6 +186,9 @@ def main() -> None:
     def _page_otw() -> None:
         tab_ones_to_watch(df, feat_df, role_df, arch, directory, min_mins, dossier_page=dossier_page)
 
+    def _page_freaks() -> None:
+        tab_freaks_xv(df, feat_df, role_df, arch, directory, min_mins, dossier_page=dossier_page)
+
     def _page_studio() -> None:
         tab_social_studio(df, feat_df, role_df, directory, min_mins)
 
@@ -216,6 +220,7 @@ def main() -> None:
         "Scout": [
             dossier_page,
             st.Page(_page_otw, title="Ones To Watch XV", url_path="ones-to-watch"),
+            st.Page(_page_freaks, title="Statistical Freaks XV", url_path="freaks-xv"),
             st.Page(_page_studio, title="Social Card Studio", url_path="studio"),
         ],
         "Compare": [

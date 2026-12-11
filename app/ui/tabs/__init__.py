@@ -3,6 +3,7 @@
 from ui.tabs.all_time import tab_all_time
 from ui.tabs.career import tab_career
 from ui.tabs.data_quality import tab_data_quality
+from ui.tabs.freaks_xv import tab_freaks_xv
 from ui.tabs.graph_explorer import tab_graph
 from ui.tabs.leaderboard import tab_leaderboard
 from ui.tabs.legends import tab_legends
@@ -17,6 +18,7 @@ __all__ = [
     "tab_all_time",
     "tab_career",
     "tab_data_quality",
+    "tab_freaks_xv",
     "tab_graph",
     "tab_leaderboard",
     "tab_legends",

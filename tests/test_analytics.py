@@ -12,6 +12,7 @@ from rugby_platform.analytics import (
     build_archetypes,
     build_career_table,
     build_era_adjusted_features,
+    build_freaks_board,
     build_npc_sr_translation,
     build_otw_board,
     build_ratings,
@@ -56,12 +57,20 @@ def test_ones_to_watch_xv_engine(synthetic_warehouse: dict[str, Path]) -> None:
     )
     top_ids = {p["player_id"] for p in board["top_performers"]}
     otw_ids = {p["player_id"] for p in board["ones_to_watch"]}
-    assert top_ids.isdisjoint(otw_ids)
+    for item in board["top_performers"]:
+        assert item["is_dual"] == (item["player_id"] in otw_ids)
+    for item in board["ones_to_watch"]:
+        assert item["is_dual"] == (item["player_id"] in top_ids)
     assert board["top_performers"]
     assert board["ones_to_watch"]
     assert all(p.get("otw_reason") for p in board["ones_to_watch"])
     assert 55.0 <= board["top_performers"][0]["sports_ovr"] <= 99.0
     assert 0.0 <= board["top_performers"][0]["all_time_pos_pct"] <= 100.0
+
+    freak_board = build_freaks_board(
+        df, role_df, arch, competition="Both", year="All Seasons", jersey=8, top_n=10
+    )
+    assert all(f["freak_tag"] == "Statistical Freak" for f in freak_board["freaks"])
 
     sample = board["ones_to_watch"][0]
     assert 55.0 <= sample["sports_ovr"] <= 99.0

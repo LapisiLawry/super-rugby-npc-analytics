@@ -86,7 +86,10 @@ def test_almanac_theme_cards_and_charts(synthetic_warehouse: dict[str, Path]) ->
     row_elite["sports_ovr"] = 92.0
     row_elite["all_time_pos_pct"] = 97.0
     narrative = build_scout_narrative(row_elite, dossier_freak)
-    otw_html = otw_player_card_html(df, row_elite, dossier_freak, narrative, {"otw_reason": "U23 Breakout"})
+    otw_html = otw_player_card_html(
+        df, row_elite, dossier_freak, narrative, {"otw_reason": "U23 Breakout", "is_dual": True}
+    )
+    assert "TOP PERFORMER + OTW" in otw_html
     assert "Scout Verdict" in otw_html
     assert "STATISTICAL FREAK" in otw_html
     assert "OTW · U23 BREAKOUT" in otw_html

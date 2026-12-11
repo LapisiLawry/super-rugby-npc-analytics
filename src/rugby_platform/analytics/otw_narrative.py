@@ -1,4 +1,4 @@
-"""Data-grounded scout narrative builder for Scout Dossier and Ones To Watch cards."""
+"""Data-grounded scout narrative builder for Scout Dossier, OTW & Statistical Freaks."""
 
 from __future__ import annotations
 
@@ -33,7 +33,15 @@ def build_scout_narrative(row: pd.Series, dossier: dict, otw_meta: dict | None =
     rpct = float(row.get("rating_pct", 50) or 50)
     at_pct = float(row["all_time_pos_pct"]) if pd.notna(row.get("all_time_pos_pct")) else rpct
 
-    if otw_meta:
+    if otw_meta and otw_meta.get("is_dual"):
+        rank = otw_meta.get("top_rank", "")
+        rk_txt = f"#{rank} at his position and " if rank else ""
+        s1 = (
+            f"A dual Top Performer + One To Watch ({rk_txt}'{otw_meta.get('otw_reason', 'Rising')}'), "
+            f"this {age_txt}{ptype} for {team} ({yr} {comp}) pairs current star output (OVR {ovr:.0f}) "
+            f"with major All Blacks upside across {mins} minutes."
+        )
+    elif otw_meta:
         reason = otw_meta.get("otw_reason", "Rising Prospect")
         s1 = (
             f"A {age_txt}{ptype} for {team} ({yr} {comp}), {name} earns a Ones To Watch nod "
@@ -74,6 +82,8 @@ def build_scout_narrative(row: pd.Series, dossier: dict, otw_meta: dict | None =
             )
 
     parts3 = []
+    if otw_meta and otw_meta.get("cross_comp_note"):
+        parts3.append(f"cross-comp proof shows {otw_meta['cross_comp_note']}")
     if otw_meta and otw_meta.get("yoy_p80_delta", 0) >= 6:
         parts3.append(f"his Per-80 rating jumped +{otw_meta['yoy_p80_delta']:.0f} points year-on-year")
     elif pd.notna(row.get("yoy_minutes_delta")) and float(row["yoy_minutes_delta"]) >= 120:

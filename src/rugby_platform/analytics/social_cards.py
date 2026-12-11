@@ -64,7 +64,7 @@ def render_spotlight_card(
 
     draw.text((60, y), "STANDOUT PER-80 NUMBERS (POSITION PERCENTILE)", fill=MUTED, font=load_font("mono", 16))
     y += 30
-    max_bars, step = (7, 94) if h > 1500 else (4, 80)
+    max_bars, step = (7, 94) if h > 1500 else (5, 80)
     f_val, f_pct = load_font("mono", 18), load_font("mono", 22)
     for st in dossier.get("strengths", [])[:max_bars]:
         pct, col = float(st["pct"]), bar_rgb(float(st["pct"]))
@@ -78,16 +78,10 @@ def render_spotlight_card(
         draw.text((w - 130, y + 30), f"{pct:.0f}th", fill=col, font=f_pct)
         y += step
 
-    twins = dossier.get("similar_cross")
-    if twins is None or twins.empty:
-        twins = dossier.get("similar_same")
-    twin_txt = (
-        f"Closest {dossier.get('other_comp', 'Cross-Comp')} Twin: {twins.iloc[0]['Player']} "
-        f"({int(twins.iloc[0]['Season'])}) · {twins.iloc[0]['Match Strength']} ({twins.iloc[0]['Similarity %']}%)"
-        if twins is not None and not twins.empty
-        else f"Team Value Share: {float(row.get('team_value_share', 0) or 0):.1f}% of squad impact"
-    )
-    draw_hook_box(draw, min(y + 6, h - 186), w, "Cross-Comp Fluid Match", twin_txt, club, "sans", 20, 2)
+    role_line = str(dossier.get("plays_like") or "").strip()
+    tvs = float(row.get("team_value_share", 0) or 0)
+    ctx_txt = f"{role_line} · Squad Value Share: {tvs:.1f}%" if role_line else f"Squad Value Share: {tvs:.1f}% · {m['sample']}"
+    draw_hook_box(draw, min(y + 6, h - 186), w, "Almanac Context", ctx_txt, club, "sans", 20, 2)
     return to_png_bytes(img)
 
 

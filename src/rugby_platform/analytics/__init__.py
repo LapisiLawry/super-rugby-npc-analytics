@@ -11,6 +11,7 @@ from rugby_platform.analytics.careers import (
     find_similar_careers,
     weighted_profile,
 )
+from rugby_platform.analytics.freaks import build_freaks_board
 from rugby_platform.analytics.insights import (
     first_since_records,
     honours_and_combos,
@@ -70,6 +71,7 @@ __all__ = [
     "build_archetypes",
     "build_career_table",
     "build_era_adjusted_features",
+    "build_freaks_board",
     "build_npc_sr_translation",
     "build_otw_board",
     "build_ratings",

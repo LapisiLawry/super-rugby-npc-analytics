@@ -1,4 +1,4 @@
-"""Silver Fern Almanac pitch CSS and right-hand Ones To Watch player card renderer."""
+"""Silver Fern Almanac pitch CSS and right-hand Ones To Watch / Freaks player card renderer."""
 
 from __future__ import annotations
 
@@ -28,45 +28,45 @@ from ui.theme import (
 
 PITCH_CSS = f"""
 <style>
-.st-key-rugby-pitch {{
+[class*="st-key-rugby-pitch"] {{
   background: repeating-linear-gradient(
     to bottom,
-    #1B4332 0px, #1B4332 48px,
-    #1F4B38 48px, #1F4B38 96px
+    #1B4332 0px, #1B4332 56px,
+    #1F4B38 56px, #1F4B38 112px
   );
   border: 2px solid #161618;
   border-radius: 6px;
-  padding: 18px 14px 22px;
+  padding: 26px 18px 34px;
   position: relative;
-  box-shadow: inset 0 0 0 2px rgba(244, 241, 234, 0.22);
+  box-shadow: inset 0 0 0 2px rgba(244, 241, 234, 0.24);
 }}
-.st-key-rugby-pitch button {{
+[class*="st-key-rugby-pitch"] button {{
   border-radius: 4px !important;
   font-family: {FONT_MONO} !important;
-  font-size: 12px !important;
+  font-size: 13px !important;
   font-weight: 600 !important;
-  padding: 6px 4px !important;
-  min-height: 44px !important;
+  padding: 8px 6px !important;
+  min-height: 54px !important;
   transition: transform 0.1s ease;
 }}
-.st-key-rugby-pitch button:hover {{
+[class*="st-key-rugby-pitch"] button:hover {{
   transform: translateY(-1px);
 }}
-.st-key-rugby-pitch button[kind="secondary"] {{
+[class*="st-key-rugby-pitch"] button[kind="secondary"] {{
   background-color: {CANVAS} !important;
   color: {INK} !important;
   border: 1px solid {INK} !important;
 }}
-.st-key-rugby-pitch button[kind="primary"] {{
+[class*="st-key-rugby-pitch"] button[kind="primary"] {{
   background-color: #161618 !important;
   color: {CANVAS} !important;
   border: 2px solid #F4F1EA !important;
   box-shadow: 0 2px 8px rgba(0,0,0,0.35);
 }}
-.st-key-otw_pos_8, .st-key-otw_pos_15 {{
-  margin-top: 14px;
+.st-key-otw_pos_8, .st-key-otw_pos_15, .st-key-frk_pos_8, .st-key-frk_pos_15 {{
+  margin-top: 20px;
 }}
-.st-key-otw-lists button {{
+[class*="st-key-otw-lists"] button {{
   justify-content: flex-start !important;
   text-align: left !important;
   font-family: "DM Sans", sans-serif !important;
@@ -75,12 +75,22 @@ PITCH_CSS = f"""
   min-height: 36px !important;
   border-radius: 3px !important;
 }}
-.st-key-otw-lists button[kind="secondary"] {{
+[class*="st-key-otw-lists"] button[kind="secondary"] {{
   background-color: {SURFACE} !important;
   color: {INK} !important;
   border: 1px solid {HAIRLINE} !important;
 }}
-.st-key-otw-lists button[kind="primary"] {{
+[class*="st-key-otw-lists"] [class*="st-key-dual_"] button[kind="secondary"] {{
+  background-color: #FBF6EA !important;
+  border-left: 4px solid {OCHRE} !important;
+}}
+[class*="st-key-otw-lists"] [class*="st-key-otw_pure_"] button[kind="secondary"] {{
+  border-left: 4px solid {POUNAMU} !important;
+}}
+[class*="st-key-otw-lists"] [class*="st-key-freak_row_"] button[kind="secondary"] {{
+  border-left: 4px solid {POUNAMU} !important;
+}}
+[class*="st-key-otw-lists"] button[kind="primary"] {{
   background-color: #161618 !important;
   color: {CANVAS} !important;
   border: 1px solid #161618 !important;
@@ -133,6 +143,8 @@ def otw_player_card_html(
     ptype = str(dossier.get("player_type_tag") or "").strip()
     plays_like = str(dossier.get("plays_like") or "").strip()
     pills = []
+    if otw_meta and otw_meta.get("is_dual"):
+        pills.append("<span class='oc-otw'>TOP PERFORMER + OTW</span>")
     if freak:
         pills.append("<span class='oc-freak'>STATISTICAL FREAK</span>")
     if ptype:
@@ -140,7 +152,7 @@ def otw_player_card_html(
     if plays_like:
         pills.append(f"<span class='oc-role'>{html.escape(plays_like)}</span>")
     if otw_meta and otw_meta.get("otw_reason"):
-        pills.append(f"<span class='oc-otw'>OTW · {html.escape(str(otw_meta['otw_reason']).upper())}</span>")
+        pills.append(f"<span class='oc-otw-sub'>OTW · {html.escape(str(otw_meta['otw_reason']).upper())}</span>")
     pills_html = f"<div class='oc-pills'>{''.join(pills)}</div>" if pills else ""
 
     weights = POSITION_AREA_WEIGHTS.get(row.get("rating_group") or row["pos_group"], {})
@@ -177,6 +189,7 @@ def otw_player_card_html(
         f".oc-type{{border:1px solid {club};color:{club};font-family:{FONT_MONO};font-size:10px;font-weight:600;padding:2px 7px;border-radius:3px}}"
         f".oc-role{{background:{LINEN};color:{INK};font-family:{FONT_MONO};font-size:10px;font-weight:600;padding:2px 7px;border-radius:3px}}"
         f".oc-otw{{background:{OCHRE};color:{CANVAS};font-family:{FONT_MONO};font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px}}"
+        f".oc-otw-sub{{border:1px solid {OCHRE};color:{OCHRE};font-family:{FONT_MONO};font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px}}"
         f".oc-ovr{{display:flex;align-items:center;gap:14px;padding:10px 0;border-top:1px solid {HAIRLINE};border-bottom:1px solid {HAIRLINE}}}"
         f".oc-score{{font-family:{FONT_MONO};font-size:32px;font-weight:700;color:{CANVAS};padding:6px 12px;border-radius:3px;line-height:1}}"
         f".oc-meta{{font-family:{FONT_MONO};font-size:11px;color:{MUTED};line-height:1.45}}"
