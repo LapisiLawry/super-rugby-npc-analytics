@@ -33,18 +33,25 @@ def build_scout_narrative(row: pd.Series, dossier: dict, otw_meta: dict | None =
     rpct = float(row.get("rating_pct", 50) or 50)
     at_pct = float(row["all_time_pos_pct"]) if pd.notna(row.get("all_time_pos_pct")) else rpct
 
-    if otw_meta and otw_meta.get("is_dual"):
+    otw_tier = otw_meta.get("otw_tier", "") if otw_meta else ""
+    if otw_tier == "Rising Star" or (otw_meta and otw_meta.get("is_dual")):
         rank = otw_meta.get("top_rank", "")
         rk_txt = f"#{rank} at his position and " if rank else ""
         s1 = (
-            f"A dual Top Performer + One To Watch ({rk_txt}'{otw_meta.get('otw_reason', 'Rising')}'), "
-            f"this {age_txt}{ptype} for {team} ({yr} {comp}) pairs current star output (OVR {ovr:.0f}) "
+            f"A Rising Star ({rk_txt}'{otw_meta.get('otw_reason', 'Rising')}'), "
+            f"this {age_txt}{ptype} for {team} ({yr} {comp}) pairs current Top 10 star output (OVR {ovr:.0f}) "
             f"with major All Blacks upside across {mins} minutes."
+        )
+    elif otw_tier == "Diamond Prospect":
+        reason = otw_meta.get("otw_reason", "Elite Upside")
+        s1 = (
+            f"A Diamond Prospect for {team} ({yr} {comp}), {name} flashes high-ceiling upside "
+            f"under '{reason}' with a {p80:.0f} Per-80 rating across {mins} minutes (OVR {ovr:.0f})."
         )
     elif otw_meta:
         reason = otw_meta.get("otw_reason", "Rising Prospect")
         s1 = (
-            f"A {age_txt}{ptype} for {team} ({yr} {comp}), {name} earns a Ones To Watch nod "
+            f"A {age_txt}{ptype} for {team} ({yr} {comp}), {name} earns a One To Watch nod "
             f"under '{reason}' with a {p80:.0f} Per-80 rating across {mins} minutes (OVR {ovr:.0f})."
         )
     elif freak:

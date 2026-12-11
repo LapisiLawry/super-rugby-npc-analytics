@@ -61,6 +61,7 @@ def test_ones_to_watch_xv_engine(synthetic_warehouse: dict[str, Path]) -> None:
         assert item["is_dual"] == (item["player_id"] in otw_ids)
     for item in board["ones_to_watch"]:
         assert item["is_dual"] == (item["player_id"] in top_ids)
+        assert item["otw_tier"] in {"Rising Star", "Diamond Prospect", "One To Watch"}
     assert board["top_performers"]
     assert board["ones_to_watch"]
     assert all(p.get("otw_reason") for p in board["ones_to_watch"])

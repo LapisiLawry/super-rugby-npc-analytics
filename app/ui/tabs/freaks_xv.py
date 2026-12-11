@@ -13,7 +13,22 @@ from rugby_platform.analytics import (
 )
 from ui.otw_card import PITCH_CSS, otw_player_card_html
 from ui.tabs.ones_to_watch import render_xv_pitch
-from ui.theme import almanac_callout_html
+from ui.theme import FONT_MONO, HAIRLINE, INK, MUTED, POUNAMU, SURFACE, almanac_callout_html
+
+
+def _freaks_summary_html(jmeta: dict, total: int, freaks: list[dict]) -> str:
+    top_ovr = max((f["sports_ovr"] for f in freaks), default=0.0)
+    avg_ovr = sum(f["sports_ovr"] for f in freaks) / len(freaks) if freaks else 0.0
+    return (
+        f"<div style='background:{SURFACE};border:1px solid {HAIRLINE};border-top:2px solid {INK};padding:12px 14px;margin-top:10px'>"
+        f"<div style='font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:{MUTED};margin-bottom:6px'>"
+        f"Freak Archive Snapshot · {jmeta['label']}</div>"
+        f"<div style='display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-family:{FONT_MONO};font-size:12px'>"
+        f"<div><b style='font-size:18px;color:{POUNAMU}'>{total}</b><br><span style='color:{MUTED};font-size:10px'>TOTAL FREAKS</span></div>"
+        f"<div><b style='font-size:18px;color:{INK}'>{top_ovr:.0f}</b><br><span style='color:{MUTED};font-size:10px'>PEAK OVR</span></div>"
+        f"<div><b style='font-size:18px;color:{INK}'>{avg_ovr:.0f}</b><br><span style='color:{MUTED};font-size:10px'>AVG LISTED OVR</span></div>"
+        f"</div></div>"
+    )
 
 
 def tab_freaks_xv(
@@ -50,6 +65,7 @@ def tab_freaks_xv(
     with col_pitch:
         st.markdown("##### Statistical Freaks Pitch Map")
         render_xv_pitch(active_jersey, key_prefix="frk_pos", state_key="frk_jersey", sel_key="frk_selected_row_id")
+        st.html(_freaks_summary_html(jmeta, board["total_freaks"], freaks))
 
     all_rids = {f["row_id"] for f in freaks}
     selected_rid = st.session_state.get("frk_selected_row_id")

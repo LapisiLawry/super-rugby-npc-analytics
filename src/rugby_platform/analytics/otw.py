@@ -133,9 +133,9 @@ def _row_view(r: pd.Series, role_df: pd.DataFrame, extra: dict | None = None) ->
 
 def build_otw_board(
     df: pd.DataFrame, feat_df: pd.DataFrame, role_df: pd.DataFrame, arch: pd.DataFrame | None,
-    competition: str, year: int, jersey: int, min_mins: int = 300, top_n: int = 8,
+    competition: str, year: int, jersey: int, min_mins: int = 300, top_n: int = 10,
 ) -> dict:
-    """Build Top Performers and Ones To Watch lists, supporting Dual TOP+OTW prospects."""
+    """Build Top 10 Performers and 3-tier Ones To Watch lists (Rising Star / Diamond / OTW)."""
     season_df = df[df["year"] == year] if competition == "Both" else df[(df["year"] == year) & (df["competition"] == competition)]
     pool, pool_note = filter_jersey_pool(season_df, jersey, arch=arch)
     career_mins = df.groupby("player_id")["minutes_played_total"].sum().to_dict()
@@ -143,9 +143,9 @@ def build_otw_board(
     npc_proof = _cross_comp_npc_proof(df, year)
 
     qual = pool[(pool["minutes_played_total"] >= min_mins) & pool["impact_rating"].notna()].sort_values("impact_rating", ascending=False)
-    top_rows = qual.head(min(top_n, 7))
+    top_rows = qual.head(top_n)
     top_rank_by_pid = {r["player_id"]: idx + 1 for idx, (_, r) in enumerate(top_rows.iterrows())}
-    top_list = [_row_view(r, role_df, {"rank": idx + 1, "is_dual": False}) for idx, (_, r) in enumerate(top_rows.iterrows())]
+    top_list = [_row_view(r, role_df, {"rank": idx + 1, "is_dual": False, "otw_tier": ""}) for idx, (_, r) in enumerate(top_rows.iterrows())]
 
     # Evaluate ALL jersey players >=100m so top young performers can ALSO hold Dual TOP+OTW status
     cand_pool = pool[pool["minutes_played_total"] >= 100].copy()
@@ -210,7 +210,7 @@ def build_otw_board(
 
     scored.sort(key=lambda x: x[0], reverse=True)
     otw_list = []
-    for base_score, reason, yoy_p80, yoy_m, c_mins, traits, cc_note, r in scored[: max(top_n + 4, 12)]:
+    for base_score, reason, yoy_p80, yoy_m, c_mins, traits, cc_note, r in scored[: max(top_n + 4, 14)]:
         star_twin, bonus = "", 0.0
         try:
             vec = target_vector(df, feat_df, [r["row_id"]], SIMILARITY_CORE_FEATURES)
@@ -228,20 +228,29 @@ def build_otw_board(
         except Exception:
             pass
         pid = r["player_id"]
-        otw_list.append((
-            base_score + bonus,
-            _row_view(r, role_df, {
-                "otw_score": round(base_score + bonus, 1), "otw_reason": reason,
-                "yoy_p80_delta": round(yoy_p80, 1), "yoy_mins_delta": round(yoy_m, 0),
-                "career_mins": int(c_mins), "star_twin": star_twin, "standout_traits": traits[:3],
-                "cross_comp_note": cc_note, "is_dual": pid in top_rank_by_pid, "top_rank": top_rank_by_pid.get(pid),
-            }),
-        ))
+        is_dual = pid in top_rank_by_pid
+        score_tot = round(base_score + bonus, 1)
+        view = _row_view(r, role_df, {
+            "otw_score": score_tot, "otw_reason": reason,
+            "yoy_p80_delta": round(yoy_p80, 1), "yoy_mins_delta": round(yoy_m, 0),
+            "career_mins": int(c_mins), "star_twin": star_twin, "standout_traits": traits[:3],
+            "cross_comp_note": cc_note, "is_dual": is_dual, "top_rank": top_rank_by_pid.get(pid),
+        })
+        p80_val, ovr_val = view["rating_per80"], view["sports_ovr"]
+        if is_dual and ovr_val >= 78.0:
+            otw_tier = "Rising Star"
+        elif p80_val >= 66.0 or (score_tot >= 58.0 and p80_val >= 52.0) or (bool(cc_note) and p80_val >= 58.0):
+            otw_tier = "Diamond Prospect"
+        else:
+            otw_tier = "One To Watch"
+        view["otw_tier"] = otw_tier
+        otw_list.append((base_score + bonus, view))
 
     otw_list.sort(key=lambda x: x[0], reverse=True)
     final_otw = [item for _, item in otw_list[:top_n]]
-    otw_pids = {item["player_id"] for item in final_otw}
+    tier_by_pid = {item["player_id"]: item["otw_tier"] for item in final_otw}
     for top_item in top_list:
-        top_item["is_dual"] = top_item["player_id"] in otw_pids
+        top_item["otw_tier"] = tier_by_pid.get(top_item["player_id"], "")
+        top_item["is_dual"] = top_item["player_id"] in tier_by_pid
 
     return {"jersey_meta": XV_POSITIONS[jersey], "pool_note": pool_note, "top_performers": top_list, "ones_to_watch": final_otw}

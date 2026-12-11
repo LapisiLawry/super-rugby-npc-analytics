@@ -32,6 +32,7 @@ from ui.cards import (  # noqa: E402
 from ui.charts import radar_figure, venn_figure  # noqa: E402
 from ui.masthead import player_masthead_html, scout_ledger_html  # noqa: E402
 from ui.otw_card import otw_player_card_html  # noqa: E402
+from ui.tabs.ones_to_watch import pitch_summary_html  # noqa: E402
 from ui.theme import ALERT, INK, POUNAMU, SLATE_BLUE, club_colour, register_plotly_template  # noqa: E402
 
 
@@ -86,18 +87,33 @@ def test_almanac_theme_cards_and_charts(synthetic_warehouse: dict[str, Path]) ->
     row_elite["sports_ovr"] = 92.0
     row_elite["all_time_pos_pct"] = 97.0
     narrative = build_scout_narrative(row_elite, dossier_freak)
-    otw_html = otw_player_card_html(
-        df, row_elite, dossier_freak, narrative, {"otw_reason": "U23 Breakout", "is_dual": True}
+    rising_html = otw_player_card_html(
+        df, row_elite, dossier_freak, narrative,
+        {"otw_reason": "U23 Breakout", "otw_tier": "Rising Star", "cross_comp_note": "2026 NPC: OVR 91"},
     )
-    assert "TOP PERFORMER + OTW" in otw_html
-    assert "Scout Verdict" in otw_html
-    assert "STATISTICAL FREAK" in otw_html
-    assert "OTW · U23 BREAKOUT" in otw_html
-    assert "Sports OVR" in otw_html
-    assert "Elite" in otw_html
-    assert POUNAMU in otw_html
-    assert f"97th %ile of all {row_elite['competition']} seasons" in otw_html
-    assert "50-CENTERED IMPACT INDEX" in otw_html
+    assert "RISING STAR" in rising_html
+    assert "Cross-Comp Proof" in rising_html
+    assert "Scout Verdict" in rising_html
+
+    diamond_html = otw_player_card_html(
+        df, row_elite, dossier_freak, narrative, {"otw_reason": "Low-Min Spark", "otw_tier": "Diamond Prospect"}
+    )
+    assert "DIAMOND PROSPECT" in diamond_html
+
+    summary_html = pitch_summary_html(
+        {"label": "Number 8"},
+        [{"player_id": "1", "freak_tag": "Statistical Freak"}],
+        [{"player_id": "1", "otw_tier": "Rising Star", "freak_tag": "Statistical Freak"}, {"player_id": "2", "otw_tier": "Diamond Prospect", "freak_tag": ""}],
+    )
+    assert "RISING STARS" in summary_html
+    assert "DIAMOND" in summary_html
+    assert "STATISTICAL FREAK" in rising_html
+    assert "U23 BREAKOUT" in rising_html
+    assert "Sports OVR" in rising_html
+    assert "Elite" in rising_html
+    assert POUNAMU in rising_html
+    assert f"97th %ile of all {row_elite['competition']} seasons" in rising_html
+    assert "50-CENTERED IMPACT INDEX" in rising_html
 
     otw_clean = otw_player_card_html(df, row_elite, dossier_empty, narrative, None)
     assert "<span class='oc-type'>" not in otw_clean
