@@ -8,9 +8,17 @@ from urllib.parse import quote
 import numpy as np
 import pandas as pd
 
-from rugby_platform.analytics import rating_ranks
+from rugby_platform.analytics import display_tier, rating_ranks
 from rugby_platform.config import POSITION_AREA_WEIGHTS, POSITION_PLURALS, RATING_AREAS
 from ui.cards import ovr_tier_badge, sports_ovr_value
+from ui.status_badges import (
+    DIAMOND,
+    PRODIGY,
+    STATUS_CSS,
+    elite_list_css,
+    freak_pill_html,
+    status_pill_html,
+)
 from ui.tables import TOOLTIP_CSS, bar_colour, ordinal, tip
 from ui.theme import (
     ALERT,
@@ -26,9 +34,6 @@ from ui.theme import (
     SURFACE,
     club_colour,
 )
-
-DIAMOND = "#1D5B86"
-PRODIGY = "#5B2C6F"
 
 _CHALK_SVG = quote(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 160" preserveAspectRatio="none">'
@@ -95,6 +100,7 @@ PITCH_CSS = f"""
 [class*="st-key-otw-lists"] [class*="st-key-tier_otw_"] button[kind="secondary"],
 [class*="st-key-otw-lists"] [class*="st-key-freak_row_"] button[kind="secondary"] {{ border-left: 4px solid {POUNAMU} !important; }}
 [class*="st-key-otw-lists"] button[kind="primary"] {{ background-color: #161618 !important; color: {CANVAS} !important; border: 1px solid #161618 !important; }}
+{elite_list_css()}
 </style>
 """
 
@@ -143,7 +149,8 @@ def _signals_block_html(otw_meta: dict | None) -> str:
 
 
 def otw_player_card_html(
-    df: pd.DataFrame, row: pd.Series, dossier: dict, narrative: str, otw_meta: dict | None = None, jersey_split: str = ""
+    df: pd.DataFrame, row: pd.Series, dossier: dict, narrative: str, otw_meta: dict | None = None, jersey_split: str = "",
+    status: str = "",
 ) -> str:
     """Extended Silver Fern Almanac player card with 3-tier OTW badges, Sports OVR, Twins & Verdict."""
     club = club_colour(row.get("team_name"))
@@ -177,16 +184,12 @@ def otw_player_card_html(
 
     pills = []
     otw_tier = str(otw_meta.get("otw_tier") or "") if otw_meta else ""
-    if otw_tier == "Prodigy":
-        pills.append("<span class='oc-prodigy'>👑 PRODIGY</span>")
-    elif otw_tier == "Rising Star":
-        pills.append("<span class='oc-rising'>⭐</span>")
-    elif otw_tier == "Diamond Prospect":
-        pills.append("<span class='oc-diamond'>💎 DIAMOND PROSPECT</span>")
-    elif otw_tier == "One To Watch":
-        pills.append("<span class='oc-otw-green'>ONE TO WATCH</span>")
+    top_tier = display_tier(otw_tier, status)
+    badge = status_pill_html(top_tier)  # highest tier only, never stacked
+    if badge:
+        pills.append(badge)
     if str(dossier.get("freak_tag") or "").strip():
-        pills.append("<span class='oc-freak'>STATISTICAL FREAK</span>")
+        pills.append(freak_pill_html())
     if str(dossier.get("player_type_tag") or "").strip():
         pills.append(f"<span class='oc-type'>{html.escape(str(dossier['player_type_tag']).upper())}</span>")
     if str(dossier.get("plays_like") or "").strip():
@@ -223,11 +226,7 @@ def otw_player_card_html(
         f".oc-kick{{font-size:10px;font-weight:700;letter-spacing:.08em;color:{club};text-transform:uppercase}}"
         f".oc-name{{font-family:{FONT_DISPLAY};font-size:36px;line-height:1.05;color:{INK};margin:2px 0 8px}}"
         f".oc-pills{{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}}"
-        f".oc-prodigy{{background:{PRODIGY};color:{CANVAS};font-family:{FONT_MONO};font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px}}"
-        f".oc-rising{{background:{OCHRE};color:{CANVAS};font-family:{FONT_MONO};font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px}}"
-        f".oc-diamond{{background:{DIAMOND};color:{CANVAS};font-family:{FONT_MONO};font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px}}"
-        f".oc-otw-green{{background:{POUNAMU};color:{CANVAS};font-family:{FONT_MONO};font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px}}"
-        f".oc-freak{{background:{INK};color:{CANVAS};font-family:{FONT_MONO};font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px}}"
+        f"{STATUS_CSS}"
         f".oc-type{{border:1px solid {club};color:{club};font-family:{FONT_MONO};font-size:10px;font-weight:600;padding:2px 7px;border-radius:3px}}"
         f".oc-role{{background:{LINEN};color:{INK};font-family:{FONT_MONO};font-size:10px;font-weight:600;padding:2px 7px;border-radius:3px}}"
         f".oc-otw-sub{{border:1px solid {HAIRLINE};color:{MUTED};font-family:{FONT_MONO};font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px}}"

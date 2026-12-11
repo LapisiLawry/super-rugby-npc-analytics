@@ -345,3 +345,31 @@ def test_jersey_history_overrides_opta_and_keeps_bench_sparks(
     jdf2 = load_warehouse_frames(db_path)["jersey_history"]
     assert set(jdf2[jdf2["year"] == sr_yr]["source"]) == {"match_lineups"}
     assert player_jersey_summary(jdf2, str(npc_row["row_id"])) == "Opta Jersey: #7"
+
+
+def test_season_status_phenom_apex_sovereign_and_highest_badge_wins() -> None:
+    from rugby_platform.analytics import build_season_status, display_tier
+
+    rows = [
+        # (row_id, impact, age, minutes)
+        ("a", 95.0, 22.0, 600),  # Apex + U24 -> Phenom
+        ("b", 94.0, 29.0, 600),  # Apex, too old -> Apex
+        ("c", 93.0, None, 600),  # Apex, unknown DOB -> 23.5 default -> Phenom
+        ("d", 92.0, 30.0, 600),
+        ("e", 91.0, 31.0, 600),
+        ("f", 90.0, 21.0, 600),  # 6th overall: not Apex, but a top Prodigy -> Sovereign
+        ("g", 89.0, 20.0, 260),  # Prodigy under min_mins still ranks for Sovereign
+        ("h", 99.0, 20.0, 100),  # best rating but under min_mins -> never Apex
+    ]
+    df = pd.DataFrame(
+        [{"row_id": r, "competition": "NPC", "year": 2026, "impact_rating": i, "rating_per80": i, "age": a, "minutes_played_total": m} for r, i, a, m in rows]
+        + [{"row_id": "sr", "competition": "Super Rugby", "year": 2026, "impact_rating": 99.0, "rating_per80": 99.0, "age": 21.0, "minutes_played_total": 900}]
+    )
+    status = build_season_status(df, "NPC", 2026, min_mins=300, prodigy_row_ids={"a", "f", "g"})
+    assert status == {"a": "Phenom", "b": "Apex", "c": "Phenom", "d": "Apex", "e": "Apex", "f": "Sovereign", "g": "Sovereign"}
+    assert "sr" not in status and "h" not in status  # competitions ranked separately; min-minutes guard
+
+    assert display_tier("Prodigy", "Phenom") == "Phenom"
+    assert display_tier("Prodigy", "Sovereign") == "Sovereign"
+    assert display_tier("Diamond Prospect", "") == "Diamond Prospect"
+    assert display_tier("", "Apex") == "Apex"

@@ -30,6 +30,9 @@ XV_POSITIONS: dict[int, dict[str, str]] = {
     15: {"code": "FB", "label": "Full Back", "pos_group": "Full Back", "note": ""},
 }
 
+# Players with no known DOB are mostly young NPC debutants, so assume just under the U24 line.
+MISSING_AGE_DEFAULT = 23.5
+
 UNDERLYING_TRAITS = [
     ("carries_p80", "carries"), ("defenders_beaten_p80", "defenders beaten"),
     ("clean_breaks_p80", "clean breaks"), ("try_assist_p80", "try assists"),
@@ -180,7 +183,7 @@ def build_otw_board(
     sr_star_ids = set(df[(df["competition"] == "Super Rugby") & (df["minutes_played_total"] >= 300) & (df.get("impact_rating", pd.Series(0)) >= 70)]["row_id"])
     cands = []
     for _, r in cand_pool.iterrows():
-        age = float(r["age"]) if pd.notna(r.get("age")) else 24.0
+        age = float(r["age"]) if pd.notna(r.get("age")) else MISSING_AGE_DEFAULT
         mins = float(r["minutes_played_total"])
         c_mins = float(career_mins.get(r["player_id"], mins))
         p80 = float(r["rating_per80"]) if pd.notna(r.get("rating_per80")) else 50.0
@@ -242,7 +245,7 @@ def build_otw_board(
         sig_count = int(sum(signals.values()))
         pid = r["player_id"]
         mins = float(r["minutes_played_total"])
-        age_val = float(r["age"]) if pd.notna(r.get("age")) else 24.0
+        age_val = float(r["age"]) if pd.notna(r.get("age")) else MISSING_AGE_DEFAULT
         p80_r = float(r["rating_per80"]) if pd.notna(r.get("rating_per80")) else 50.0
         is_dq = (mins >= 250) and (p80_r >= 50.0) and (age_val < 24.0) and (sig_count >= 3)
         init_tier = "Prodigy" if (is_rs and is_dq) else ("Rising Star" if is_rs else "One To Watch")

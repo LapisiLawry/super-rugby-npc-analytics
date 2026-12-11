@@ -58,6 +58,7 @@ from rugby_platform.analytics.similarity import (
     target_vector,
 )
 from rugby_platform.analytics.social_cards import render_spotlight_card, render_then_vs_now_card
+from rugby_platform.analytics.status_tiers import STATUS_ORDER, build_season_status, display_tier
 from rugby_platform.analytics.translation import build_npc_sr_translation, project_npc_to_super_rugby
 
 __all__ = [
@@ -74,6 +75,9 @@ __all__ = [
     "build_freaks_board",
     "build_npc_sr_translation",
     "build_otw_board",
+    "build_season_status",
+    "display_tier",
+    "STATUS_ORDER",
     "build_ratings",
     "build_role_profiles",
     "build_scout_narrative",

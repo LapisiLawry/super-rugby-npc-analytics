@@ -7,10 +7,15 @@ fixes as (
     select * from {{ ref('team_name_fixes') }}
 ),
 
+dob_overrides as (
+    select * from {{ ref('player_dob_overrides') }}
+),
+
 with_pos_str as (
     select
         r.*,
         coalesce(f.canonical_name, trim(r.team_name)) as clean_team_name,
+        nullif(trim(cast(d.dob_override as varchar)), '') as dob_override_clean,
         coalesce(
             nullif(nullif(nullif(trim(r.regular_position), ''), '-1'), 'None'),
             nullif(trim(r.position_name), ''),
@@ -18,6 +23,7 @@ with_pos_str as (
         ) as raw_pos_clean
     from raw r
     left join fixes f on trim(r.team_name) = f.raw_name
+    left join dob_overrides d on lower(trim(r.player_name)) = lower(trim(d.player_name))
 ),
 
 cleaned as (
@@ -31,10 +37,13 @@ cleaned as (
         cast(player_team_id as varchar) as player_team_id,
         trim(player_name) as raw_player_name,
         clean_team_name as team_name,
-        case
-            when nullif(trim(dob), '') > '1900' then trim(dob)
-            else null
-        end as dob_clean,
+        coalesce(
+            dob_override_clean,
+            case
+                when nullif(trim(dob), '') > '1900' then trim(dob)
+                else null
+            end
+        ) as dob_clean,
         case when height_cm_raw > 0 then cast(height_cm_raw as double) else null end as height_cm,
         case when weight_kg_raw > 0 then cast(weight_kg_raw as double) else null end as weight_kg,
         raw_pos_clean as raw_position,
