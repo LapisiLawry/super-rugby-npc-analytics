@@ -8,6 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from rugby_platform.analytics import XV_POSITIONS, build_otw_board, build_scout_narrative, scout_summary
+from rugby_platform.pipeline.jersey_history import player_jersey_summary
 from ui.otw_card import DIAMOND, PITCH_CSS, PRODIGY, otw_player_card_html
 from ui.theme import FONT_MONO, HAIRLINE, INK, MUTED, OCHRE, POUNAMU, SURFACE, almanac_callout_html
 
@@ -74,17 +75,17 @@ def _tier_prefix(tier: str, prefix: str, idx: int) -> str:
 
 @st.cache_data(show_spinner="Scouting Ones To Watch XV...")
 def _cached_otw_board(
-    _df: pd.DataFrame, _feat_df: pd.DataFrame, _role_df: pd.DataFrame, _arch: pd.DataFrame,
+    _df: pd.DataFrame, _feat_df: pd.DataFrame, _role_df: pd.DataFrame, _arch: pd.DataFrame, _jersey_df: pd.DataFrame | None,
     comp: str, year: int, jersey: int, min_mins: int, sig: str,
 ) -> dict:
     return build_otw_board(
-        _df, _feat_df, _role_df, _arch, competition=comp, year=year, jersey=jersey, min_mins=min_mins, top_n=10
+        _df, _feat_df, _role_df, _arch, competition=comp, year=year, jersey=jersey, min_mins=min_mins, top_n=10, jersey_df=_jersey_df
     )
 
 
 def tab_ones_to_watch(
     df: pd.DataFrame, feat_df: pd.DataFrame, role_df: pd.DataFrame, arch: pd.DataFrame,
-    directory: pd.DataFrame, min_mins: int, dossier_page: object | None = None,
+    directory: pd.DataFrame, min_mins: int, dossier_page: object | None = None, jersey_df: pd.DataFrame | None = None,
 ) -> None:
     st.html(PITCH_CSS)
     st.subheader("Ones To Watch XV")
@@ -102,8 +103,8 @@ def tab_ones_to_watch(
             "👑 Prodigy = Top 25% + U24 Diamond · ⭐ Top 25% (<=24.5y) · 💎 Diamond = U24, 3+ signals (>=250m, P80>=50, max 3) · Green = OTW."
         )
 
-    sig = f"{len(df)}:{comp}:{year}:{active_jersey}:{min_mins}:v6"
-    board = _cached_otw_board(df, feat_df, role_df, arch, comp, year, active_jersey, min_mins, sig)
+    sig = f"{len(df)}:{comp}:{year}:{active_jersey}:{min_mins}:v7:{0 if jersey_df is None else len(jersey_df)}"
+    board = _cached_otw_board(df, feat_df, role_df, arch, jersey_df, comp, year, active_jersey, min_mins, sig)
     top_list, otw_list = board["top_performers"], board["ones_to_watch"]
     if board["pool_note"]:
         st.caption(board["pool_note"])
@@ -173,9 +174,10 @@ def tab_ones_to_watch(
             return
         row = df[df["row_id"] == selected_rid].iloc[0]
         otw_meta = next((p for p in otw_list if p["row_id"] == selected_rid), None)
+        jsplit = (otw_meta or {}).get("jersey_split") or next((p.get("jersey_split", "") for p in top_list if p["row_id"] == selected_rid), "") or player_jersey_summary(jersey_df, str(row["row_id"]))
         dossier = scout_summary(df, feat_df, role_df, row, min_mins)
         narrative = build_scout_narrative(row, dossier, otw_meta)
-        st.html(otw_player_card_html(df, row, dossier, narrative, otw_meta))
+        st.html(otw_player_card_html(df, row, dossier, narrative, otw_meta, jersey_split=jsplit))
         if st.button("Open Full Scout Dossier", key="otw_open_dossier", width="stretch"):
             st.session_state["otw_jump_row_id"] = row["row_id"]
             st.session_state["active_row_id"] = row["row_id"]

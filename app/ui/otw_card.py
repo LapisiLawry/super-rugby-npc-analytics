@@ -143,7 +143,7 @@ def _signals_block_html(otw_meta: dict | None) -> str:
 
 
 def otw_player_card_html(
-    df: pd.DataFrame, row: pd.Series, dossier: dict, narrative: str, otw_meta: dict | None = None
+    df: pd.DataFrame, row: pd.Series, dossier: dict, narrative: str, otw_meta: dict | None = None, jersey_split: str = ""
 ) -> str:
     """Extended Silver Fern Almanac player card with 3-tier OTW badges, Sports OVR, Twins & Verdict."""
     club = club_colour(row.get("team_name"))
@@ -214,6 +214,9 @@ def otw_player_card_html(
         for w in (dossier.get("weaknesses") or [])[:3]
     ) or "<div class='oc-muted'>No rate watch-outs &lt;= 35th %ile.</div>"
 
+    jsplit = jersey_split or (str(otw_meta.get("jersey_split") or "") if otw_meta else "")
+    lineup_line = f"<br><span style='color:{INK};font-weight:600'>Lineups: {html.escape(jsplit)}</span>" if jsplit else ""
+
     return (
         f"<style>.oc-card{{background:{SURFACE};border-left:4px solid {club};border-top:1px solid {HAIRLINE};"
         f"border-bottom:1px solid {HAIRLINE};padding:18px 20px}}"
@@ -253,7 +256,7 @@ def otw_player_card_html(
         f"<div class='oc-name'>{html.escape(str(row['player_name']))}</div>{pills_html}"
         f"<div class='oc-ovr'><div class='oc-score' style='background:{badge_bg}'>{ovr:.0f}</div>"
         f"<div class='oc-meta'><strong style='color:{INK}'>{html.escape(tier)}</strong> · Sports OVR · {html.escape(rank_str)}"
-        f"{at_line}<br>{age_s} · {bio_html} · {int(row['total_games'])} gms · {int(row['minutes_played_total'])} mins</div></div>"
+        f"{at_line}<br>{age_s} · {bio_html} · {int(row['total_games'])} gms · {int(row['minutes_played_total'])} mins{lineup_line}</div></div>"
         f"<div class='oc-idx'><span>50-CENTERED IMPACT INDEX</span>"
         f"<span><b>{imp:.0f}</b> Impact · <b>{p80:.0f}</b> Per 80 · <b>{tot:.0f}</b> Season Total</span></div>"
         f"{_signals_block_html(otw_meta)}"

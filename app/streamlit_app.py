@@ -184,10 +184,10 @@ def main() -> None:
     dossier_page = st.Page(_page_dossier, title="Scout Dossier", url_path="dossier", default=True)
 
     def _page_otw() -> None:
-        tab_ones_to_watch(df, feat_df, role_df, arch, directory, min_mins, dossier_page=dossier_page)
+        tab_ones_to_watch(df, feat_df, role_df, arch, directory, min_mins, dossier_page=dossier_page, jersey_df=frames.get("jersey_history"))
 
     def _page_freaks() -> None:
-        tab_freaks_xv(df, feat_df, role_df, arch, directory, min_mins, dossier_page=dossier_page)
+        tab_freaks_xv(df, feat_df, role_df, arch, directory, min_mins, dossier_page=dossier_page, jersey_df=frames.get("jersey_history"))
 
     def _page_studio() -> None:
         tab_social_studio(df, feat_df, role_df, directory, min_mins)

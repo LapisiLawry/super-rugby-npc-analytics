@@ -21,6 +21,7 @@ from rugby_platform.config import (
 )
 from rugby_platform.pipeline.dq import run_data_quality_audit
 from rugby_platform.pipeline.ingest import duckdb_conn, ingest_to_bronze
+from rugby_platform.pipeline.jersey_history import load_jersey_history_csv
 from rugby_platform.pipeline.materialize import materialize_gold_analytics
 from rugby_platform.pipeline.storage import get_storage_backend
 from rugby_platform.pipeline.synthetic import generate_synthetic_dataset
@@ -112,6 +113,12 @@ def main(argv: list[str] | None = None) -> int:
     p_up = sub.add_parser("sync-up", help="Upload Gold/Bronze Parquet marts to configured cloud storage")
     p_up.add_argument("--parquet-dir", type=Path, default=get_parquet_dir())
 
+    p_jh = sub.add_parser("load-jerseys", help="Load match-day shirt numbers (1-23) CSV into DuckDB")
+    p_jh.add_argument("--csv", type=Path, required=True)
+    p_jh.add_argument("--competition", default="Super Rugby")
+    p_jh.add_argument("--year", type=int, default=2026)
+    p_jh.add_argument("--db-path", type=Path, default=get_db_path())
+
     args = parser.parse_args(argv)
 
     if args.command == "generate-synthetic":
@@ -138,6 +145,9 @@ def main(argv: list[str] | None = None) -> int:
         storage = get_storage_backend()
         uploaded = storage.upload_parquet_marts(args.parquet_dir)
         print(f"[sync-up] uploaded {uploaded} parquet artifacts")
+    elif args.command == "load-jerseys":
+        res = load_jersey_history_csv(args.csv, args.db_path, competition=args.competition, year=args.year)
+        print(f"[load-jerseys] {res}")
     return 0
 
 

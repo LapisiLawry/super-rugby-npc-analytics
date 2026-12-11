@@ -47,6 +47,11 @@ def load_warehouse_frames(db_path: Path) -> dict[str, pd.DataFrame]:
             if "mart_npc_sr_translation" in existing_tables
             else pd.DataFrame()
         )
+        jersey_history = (
+            con.execute("SELECT * FROM main.player_jersey_history").df()
+            if "player_jersey_history" in existing_tables
+            else pd.DataFrame()
+        )
         health = con.execute(
             """
             SELECT
@@ -74,6 +79,7 @@ def load_warehouse_frames(db_path: Path) -> dict[str, pd.DataFrame]:
         "mat_ratings": mat_ratings,
         "mat_roles": mat_roles,
         "mat_translation": mat_translation,
+        "jersey_history": jersey_history,
         "health": health,
         "evolution": evolution,
         "dq_dims": dq_dims,

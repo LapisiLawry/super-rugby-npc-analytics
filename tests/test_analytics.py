@@ -283,3 +283,48 @@ def test_centered_role_inference_hooker_vs_prop_and_suppression() -> None:
     assert (out.iloc[0:4]["inferred_primary"] == "Prop").all()
     assert out.iloc[-1]["inferred_primary_pct"] < 35.0
     assert out.iloc[-1]["plays_like_label"] == ""
+
+
+def test_jersey_history_overrides_opta_and_keeps_bench_sparks(
+    synthetic_warehouse: dict[str, Path], tmp_path: Path
+) -> None:
+    from rugby_platform.pipeline.jersey_history import load_jersey_history_csv, player_jersey_summary
+
+    db_path = synthetic_warehouse["db_path"]
+    df = load_warehouse_frames(db_path)["df"]
+    sr_yr = int(df[df["competition"] == "Super Rugby"]["year"].max())
+    sr = df[(df["competition"] == "Super Rugby") & (df["year"] == sr_yr)]
+
+    flanker = sr[sr["pos_group"] == "Loose Forward"].iloc[0]
+    props = sr[sr["pos_group"] == "Prop"]
+    prop_starter, prop_bench = props.iloc[0], props.iloc[1]
+
+    csv_path = tmp_path / "jerseys.csv"
+    rows = [
+        {"team": flanker["team_name"], "player": flanker["player_name"], "player_key": "k1", "shirt_number": 7, "games_at_position": 4, "minutes_at_position": 320},
+        {"team": flanker["team_name"], "player": flanker["player_name"], "player_key": "k1", "shirt_number": 8, "games_at_position": 4, "minutes_at_position": 260},
+        {"team": flanker["team_name"], "player": flanker["player_name"], "player_key": "k1", "shirt_number": 20, "games_at_position": 2, "minutes_at_position": 0},
+        {"team": prop_starter["team_name"], "player": prop_starter["player_name"], "player_key": "k2", "shirt_number": 3, "games_at_position": 5, "minutes_at_position": 350},
+        {"team": prop_bench["team_name"], "player": prop_bench["player_name"], "player_key": "k3", "shirt_number": 18, "games_at_position": 6, "minutes_at_position": 0},
+    ]
+    pd.DataFrame(rows).to_csv(csv_path, index=False)
+
+    res = load_jersey_history_csv(csv_path, db_path, competition="Super Rugby", year=sr_yr)
+    assert res["players_matched"] == 3 and res["rows_loaded"] == 5
+
+    frames = load_warehouse_frames(db_path)
+    jdf = frames["jersey_history"]
+    assert not jdf.empty
+    assert "#7 (4 starts, 320m) · #8 (4 starts, 260m) · Bench (2)" == player_jersey_summary(jdf, str(flanker["row_id"]))
+
+    sr_slice = frames["df"][(frames["df"]["competition"] == "Super Rugby") & (frames["df"]["year"] == sr_yr)]
+    p6, _ = filter_jersey_pool(sr_slice, 6, jersey_df=jdf)
+    p7, _ = filter_jersey_pool(sr_slice, 7, jersey_df=jdf)
+    p8, _ = filter_jersey_pool(sr_slice, 8, jersey_df=jdf)
+    assert flanker["row_id"] not in set(p6["row_id"])
+    assert flanker["row_id"] in set(p7["row_id"]) and flanker["row_id"] in set(p8["row_id"])
+
+    p1, _ = filter_jersey_pool(sr_slice, 1, jersey_df=jdf)
+    p3, _ = filter_jersey_pool(sr_slice, 3, jersey_df=jdf)
+    assert prop_starter["row_id"] in set(p3["row_id"]) and prop_starter["row_id"] not in set(p1["row_id"])
+    assert prop_bench["row_id"] in set(p3["row_id"]) and prop_bench["row_id"] not in set(p1["row_id"])

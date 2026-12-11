@@ -94,9 +94,11 @@ def test_almanac_theme_cards_and_charts(synthetic_warehouse: dict[str, Path]) ->
             "otw_reason": "U24 Breakout", "otw_tier": "Prodigy", "cross_comp_note": "2026 NPC: OVR 91",
             "signals": sample_sigs, "signal_count": 3, "signal_total": 5, "rs_cutoff": 4, "qual_pool_n": 15,
         },
+        jersey_split="#7 (4 starts, 320m) · #8 (4 starts, 260m)",
     )
     assert "👑 PRODIGY" in prodigy_html
     assert "PRODIGY EVIDENCE · TOP 4 OF 15 · 3/5 SIGNALS" in prodigy_html
+    assert "Lineups: #7 (4 starts, 320m)" in prodigy_html
     assert "RISING STAR" not in prodigy_html and "👀" not in prodigy_html
 
     rising_html = otw_player_card_html(

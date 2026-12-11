@@ -11,6 +11,7 @@ from rugby_platform.analytics import (
     build_scout_narrative,
     scout_summary,
 )
+from rugby_platform.pipeline.jersey_history import player_jersey_summary
 from ui.otw_card import PITCH_CSS, otw_player_card_html
 from ui.tabs.ones_to_watch import render_xv_pitch
 from ui.theme import FONT_MONO, HAIRLINE, INK, MUTED, POUNAMU, SURFACE, almanac_callout_html
@@ -39,6 +40,7 @@ def tab_freaks_xv(
     directory: pd.DataFrame,
     min_mins: int,
     dossier_page: object | None = None,
+    jersey_df: pd.DataFrame | None = None,
 ) -> None:
     st.html(PITCH_CSS)
     st.subheader("Statistical Freaks XV")
@@ -50,7 +52,7 @@ def tab_freaks_xv(
 
     active_jersey = int(st.session_state.get("frk_jersey", 8))
     jmeta = XV_POSITIONS[active_jersey]
-    board = build_freaks_board(df, role_df, arch, competition=comp, year=year, jersey=active_jersey, top_n=12)
+    board = build_freaks_board(df, role_df, arch, competition=comp, year=year, jersey=active_jersey, top_n=12, jersey_df=jersey_df)
     freaks = board["freaks"]
     with c_info:
         st.caption(
@@ -101,7 +103,8 @@ def tab_freaks_xv(
         row = df[df["row_id"] == selected_rid].iloc[0]
         dossier = scout_summary(df, feat_df, role_df, row, min_mins)
         narrative = build_scout_narrative(row, dossier)
-        st.html(otw_player_card_html(df, row, dossier, narrative))
+        jsplit = player_jersey_summary(jersey_df, str(row["row_id"]))
+        st.html(otw_player_card_html(df, row, dossier, narrative, jersey_split=jsplit))
         if st.button("Open Full Scout Dossier", key="frk_open_dossier", width="stretch"):
             st.session_state["otw_jump_row_id"] = row["row_id"]
             st.session_state["active_row_id"] = row["row_id"]

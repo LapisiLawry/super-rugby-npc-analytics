@@ -10,6 +10,7 @@ import pandas as pd
 from rugby_platform.analytics.otw_narrative import build_scout_narrative
 from rugby_platform.analytics.similarity import find_similar, target_vector
 from rugby_platform.config import POSITION_AREA_WEIGHTS, SIMILARITY_CORE_FEATURES
+from rugby_platform.pipeline.jersey_history import apply_jersey_history_filter, player_jersey_summary
 
 XV_POSITIONS: dict[int, dict[str, str]] = {
     1: {"code": "LHP", "label": "Loosehead Prop", "pos_group": "Prop", "note": "Opta groups Loosehead (1) and Tighthead (3) under Prop."},
@@ -39,14 +40,9 @@ UNDERLYING_TRAITS = [
 __all__ = ["XV_POSITIONS", "UNDERLYING_TRAITS", "build_otw_board", "build_scout_narrative", "filter_jersey_pool"]
 
 
-def filter_jersey_pool(
-    season_df: pd.DataFrame, jersey: int, arch: pd.DataFrame | None = None
-) -> tuple[pd.DataFrame, str]:
-    """Filter a competition-season slice down to the requested XV jersey number (1-15)."""
+def _opta_fallback_pool(sub_df: pd.DataFrame, jersey: int, arch: pd.DataFrame | None, note: str) -> tuple[pd.DataFrame, str]:
     meta = XV_POSITIONS[jersey]
-    note = meta.get("note", "")
-    pool = season_df[season_df["pos_group"] == meta["pos_group"]].copy()
-
+    pool = sub_df[sub_df["pos_group"] == meta["pos_group"]].copy()
     raw_pos = meta.get("raw_position")
     if raw_pos and "raw_position" in pool.columns:
         exact = pool[pool["raw_position"] == raw_pos]
@@ -54,7 +50,6 @@ def filter_jersey_pool(
             pool = exact
         else:
             note = f"{note} Showing all {meta['pos_group']}s (fewer than 4 {raw_pos}s)."
-
     bias = meta.get("arch_bias")
     if bias and len(pool) >= 8:
         bd = pool.get("area_Breakdown", pd.Series(50, index=pool.index)).fillna(50)
@@ -67,8 +62,25 @@ def filter_jersey_pool(
         sub = pool[mask]
         if len(sub) >= 5:
             pool = sub
-
     return pool, note.strip()
+
+
+def filter_jersey_pool(
+    season_df: pd.DataFrame, jersey: int, arch: pd.DataFrame | None = None, jersey_df: pd.DataFrame | None = None
+) -> tuple[pd.DataFrame, str]:
+    """Filter a competition-season slice by actual match-day jersey starts first, falling back to Opta."""
+    matched, uncovered, used_lineups = apply_jersey_history_filter(season_df, jersey, jersey_df)
+    if used_lineups:
+        fallback, _ = _opta_fallback_pool(uncovered, jersey, arch, "") if not uncovered.empty else (season_df.iloc[0:0], "")
+        pool = pd.concat([matched, fallback]).loc[lambda d: ~d.index.duplicated(keep="first")]
+        has_uncovered_seasons = not uncovered.empty and (len(uncovered) > len(matched))
+        note = (
+            f"Actual #{jersey} lineups where loaded; Opta fallback for other seasons."
+            if has_uncovered_seasons
+            else f"Actual match-day starts at #{jersey} from lineups (bench-only players matched by shirt/role)."
+        )
+        return pool, note
+    return _opta_fallback_pool(season_df, jersey, arch, XV_POSITIONS[jersey].get("note", ""))
 
 
 def _prior_p80_lookup(df: pd.DataFrame, year: int) -> dict[tuple[str, str], float]:
@@ -105,10 +117,7 @@ def _row_view(r: pd.Series, role_df: pd.DataFrame, extra: dict | None = None) ->
     rinfo = role_df.loc[r.name] if in_roles else {}
 
     def _rstr(col: str, fallback: str) -> str:
-        if not in_roles:
-            return fallback
-        val = rinfo.get(col, "")
-        return "" if pd.isna(val) else str(val)
+        return fallback if not in_roles else ("" if pd.isna(rinfo.get(col, "")) else str(rinfo.get(col, "")))
 
     imp = float(r["impact_rating"]) if pd.notna(r.get("impact_rating")) else 50.0
     ovr = float(r["sports_ovr"]) if pd.notna(r.get("sports_ovr")) else float(np.clip(74.0 + 8.0 * (imp - 50.0) / 15.0, 55.0, 99.0))
@@ -117,16 +126,11 @@ def _row_view(r: pd.Series, role_df: pd.DataFrame, extra: dict | None = None) ->
     out = {
         "row_id": r["row_id"], "player_id": r["player_id"], "player_name": r["player_name"],
         "team_name": r["team_name"], "competition": r["competition"], "year": int(r["year"]),
-        "age": float(r["age"]) if pd.notna(r.get("age")) else None,
-        "minutes": int(r["minutes_played_total"]),
-        "impact_rating": round(imp, 1),
-        "sports_ovr": round(ovr, 1),
+        "age": float(r["age"]) if pd.notna(r.get("age")) else None, "minutes": int(r["minutes_played_total"]),
+        "impact_rating": round(imp, 1), "sports_ovr": round(ovr, 1),
         "rating_per80": round(float(r["rating_per80"]), 1) if pd.notna(r.get("rating_per80")) else 50.0,
-        "rating_pct": round(rpct, 0),
-        "all_time_pos_pct": round(at_pct, 0),
-        "player_type_tag": _rstr("player_type_tag", ""),
-        "freak_tag": _rstr("freak_tag", ""),
-        "plays_like": _rstr("plays_like_label", ""),
+        "rating_pct": round(rpct, 0), "all_time_pos_pct": round(at_pct, 0),
+        "player_type_tag": _rstr("player_type_tag", ""), "freak_tag": _rstr("freak_tag", ""), "plays_like": _rstr("plays_like_label", ""),
     }
     if extra:
         out.update(extra)
@@ -148,11 +152,11 @@ def _pick_reason(signals: dict[str, bool], low_min_spark: bool, elite_base: bool
 
 def build_otw_board(
     df: pd.DataFrame, feat_df: pd.DataFrame, role_df: pd.DataFrame, arch: pd.DataFrame | None,
-    competition: str, year: int, jersey: int, min_mins: int = 300, top_n: int = 10,
+    competition: str, year: int, jersey: int, min_mins: int = 300, top_n: int = 10, jersey_df: pd.DataFrame | None = None,
 ) -> dict:
     """Build Top 10 Performers and transparent 4-tier OTW lists (Prodigy / Top 25% / Diamond / OTW)."""
     season_df = df[df["year"] == year] if competition == "Both" else df[(df["year"] == year) & (df["competition"] == competition)]
-    pool, pool_note = filter_jersey_pool(season_df, jersey, arch=arch)
+    pool, pool_note = filter_jersey_pool(season_df, jersey, arch=arch, jersey_df=jersey_df)
     career_mins = df[df["year"] <= year].groupby("player_id")["minutes_played_total"].sum().to_dict()
     prior_p80 = _prior_p80_lookup(df, year)
     npc_proof = _cross_comp_npc_proof(df, year)
@@ -163,7 +167,7 @@ def build_otw_board(
     rs_pids = set(qual.head(rs_cutoff)["player_id"])
     top_rows = qual.head(top_n)
     top_rank_by_pid = {r["player_id"]: idx + 1 for idx, (_, r) in enumerate(top_rows.iterrows())}
-    top_list = [_row_view(r, role_df, {"rank": idx + 1, "is_dual": False, "otw_tier": ""}) for idx, (_, r) in enumerate(top_rows.iterrows())]
+    top_list = [_row_view(r, role_df, {"rank": idx + 1, "is_dual": False, "otw_tier": "", "jersey_split": player_jersey_summary(jersey_df, r["row_id"])}) for idx, (_, r) in enumerate(top_rows.iterrows())]
 
     cand_pool = pool[pool["minutes_played_total"] >= 100].copy()
     if cand_pool.empty:
@@ -249,7 +253,7 @@ def build_otw_board(
             "otw_reason": _pick_reason(signals, low_min_spark, elite_base, bool(star_twin), is_rs), "signals": signals, "signal_count": sig_count, "signal_total": 5,
             "diamond_capped": False, "under_250_guard": (not is_rs and mins < 250 and age_val < 24.0 and p80_r >= 50.0 and sig_count >= 3), "rs_cutoff": rs_cutoff, "qual_pool_n": n_qual,
             "yoy_p80_delta": round(yoy_p80, 1), "yoy_mins_delta": round(yoy_m, 0), "career_mins": int(c_mins), "star_twin": star_twin, "standout_traits": traits[:3],
-            "cross_comp_note": cc_note, "is_dual": pid in top_rank_by_pid, "top_rank": top_rank_by_pid.get(pid), "otw_tier": init_tier,
+            "cross_comp_note": cc_note, "is_dual": pid in top_rank_by_pid, "top_rank": top_rank_by_pid.get(pid), "otw_tier": init_tier, "jersey_split": player_jersey_summary(jersey_df, r["row_id"]),
         })
         items.append((is_rs, is_dq, view))
 
@@ -273,8 +277,4 @@ def build_otw_board(
         top_item["otw_tier"] = tier_by_pid.get(top_item["player_id"], "")
         top_item["is_dual"] = top_item["player_id"] in tier_by_pid
 
-    return {
-        "jersey_meta": XV_POSITIONS[jersey], "pool_note": pool_note,
-        "rs_cutoff": rs_cutoff, "qual_pool_n": n_qual,
-        "top_performers": top_list, "ones_to_watch": final_otw,
-    }
+    return {"jersey_meta": XV_POSITIONS[jersey], "pool_note": pool_note, "rs_cutoff": rs_cutoff, "qual_pool_n": n_qual, "top_performers": top_list, "ones_to_watch": final_otw}
