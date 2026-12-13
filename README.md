@@ -1,8 +1,8 @@
 # Super Rugby & NPC Analytics Engineering Platform
 
-An end-to-end rugby analytics and data engineering platform built on Opta Super Rugby and Bunnings NPC match data (50 raw feeds from 2006 to 2027; 16,348 active Gold player-seasons and 452 team-seasons across 2009 to 2026), presented through **The Silver Fern Almanac** 11-tab Streamlit application.
+An end-to-end rugby analytics and data engineering platform built over public Super Rugby and Bunnings NPC match statistics sourced from **New Zealand Provincial Rugby**, **Super Rugby**, and **RugbyPass** (50 seasonal feeds from 2006 to 2027; 16,348 active Gold player-seasons and 452 team-seasons across 2009 to 2026), presented through **The Silver Fern Almanac** 11-tab Streamlit application.
 
-Raw Opta JSONP feeds are messy in practice: schemas drift from 29 to 82 fields across eras, players split across duplicate IDs and spellings, mid-season transfers create duplicate keys, Opta position labels freeze on historical positions (e.g. Damian McKenzie tagged Full Back while playing 10), physical biometrics drift across seasons, and upstream feeds contain sentinel values and broken percentages. This repo turns those feeds into a Bronze/Silver/Gold DuckDB + dbt Core warehouse, an automated 8-Dimension Data Quality gate, ground-truth match-day jersey tracking, materialized Gold analytics marts, GitHub Actions CI, and an editorial 11-tab Streamlit app tailored for scouts, analysts, and social media editors.
+Upstream match feeds are messy in practice: schemas drift from 29 to 82 fields across eras, players split across duplicate IDs and spellings, mid-season transfers create duplicate keys, Opta position labels freeze on historical positions (e.g. Damian McKenzie tagged Full Back while playing 10), physical biometrics drift across seasons, and raw records contain sentinel values and broken percentages. This repo turns those feeds into a Bronze/Silver/Gold DuckDB + dbt Core warehouse, an automated 8-Dimension Data Quality gate, ground-truth match-day jersey tracking, materialized Gold analytics marts, GitHub Actions CI, and an editorial 11-tab Streamlit app tailored for scouts, analysts, and social media editors.
 
 ---
 
@@ -30,7 +30,7 @@ flowchart LR
    - `int_player_identities` & `int_player_seasons_dedup`: SQL window-function entity resolution, two-team transfer merging, zero-minute squad filtering, and rate-based weakness metrics (`behind_gainline_rate`, `missed_tackle_rate`, `bad_pass_rate`, `turnover_conceded_rate`).
    - `mart_player_seasons`, `mart_player_careers`, `mart_team_seasons`: Gold tables enriched with qualified `PERCENT_RANK`, `DENSE_RANK`, `RANK`, `LAG` YoY deltas, and `ROW_NUMBER`, plus `materialize.py` writing `mart_player_ratings`, `mart_player_roles`, and `mart_npc_sr_translation`.
 4. **Match-Day Jersey Lineup History (`pipeline/jersey_history.py`, `analytics/otw.py`)**:
-   - Combines scraped Super Rugby 2025-2026 match-day starting lineups (`match_lineups`) with historical Bronze Opta `position_id` shirts (`opta_ru4`) into `main.player_jersey_history`, driving exact `1-15` positional filtering across `Ones To Watch XV`, `Statistical Freaks XV`, `Rankings & Leaders`, `Team & Franchise Hub`, and `Social Card Studio`.
+   - Combines compiled Super Rugby 2025-2026 match-day starting lineups (`match_lineups`) with historical Bronze Opta `position_id` shirts (`opta_ru4`) into `main.player_jersey_history`, driving exact `1-15` positional filtering across `Ones To Watch XV`, `Statistical Freaks XV`, `Rankings & Leaders`, `Team & Franchise Hub`, and `Social Card Studio`.
 5. **Dual Rating System, Status Tiers & Empirical Playstyles (`ratings.py`, `status_tiers.py`, `similarity.py`, `translation.py`)**:
    - Combines **Sports OVR** (55-99 familiar scale) alongside **All-Time Competition Position %ile** and the **50-centered Impact Index + Per-80 Rating** so rotation players and high-impact specialists are judged fairly.
    - Assigns transparent multi-signal youth scouting tiers (**Prodigy**, **Rising Star**, **U24 Diamond Prospect**, **One To Watch**) and seasonal outlier tags (**Statistical Freak**, **Phenom**, **Apex**, **Sovereign**).
@@ -124,7 +124,7 @@ RUGBY_DB_PATH="./data/warehouse/rugby_real.duckdb" \
 .venv/bin/python -m rugby_platform.cli build-all --simulate
 ```
 
-Optionally enrich `main.player_jersey_history` with scraped match-day lineups and Bronze Opta shirt numbers:
+Optionally enrich `main.player_jersey_history` with compiled match-day lineups and Bronze Opta shirt numbers:
 
 ```bash
 .venv/bin/python -m rugby_platform.cli load-jerseys --csv /path/to/lineups.csv --competition "Super Rugby" --year 2026 --db ./data/warehouse/rugby_real.duckdb
@@ -132,3 +132,14 @@ Optionally enrich `main.player_jersey_history` with scraped match-day lineups an
 ```
 
 See [docs/CLOUD_DEPLOYMENT.md](docs/CLOUD_DEPLOYMENT.md) for the step-by-step free-tier deployment guide (private bucket + Streamlit Community Cloud + Git setup).
+
+---
+
+## App Preview Screenshots
+
+Drop screenshots from a local Streamlit run into `docs/screenshots/` (see [docs/screenshots/README.md](docs/screenshots/README.md) for suggested captures) and link them here before sharing externally.
+
+## Data Attribution & Licensing
+
+- **Match & Lineup Data Sources:** Public seasonal match statistics and match-day team sheets sourced from **New Zealand Provincial Rugby (Bunnings NPC)**, **Super Rugby**, and **RugbyPass**. No third-party raw data files are redistributed in this repository; public clone/CI runs use the built-in synthetic generator.
+- **Code License:** [MIT License](LICENSE) (c) 2026 Jasper Lawry.

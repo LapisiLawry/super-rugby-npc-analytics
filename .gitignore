@@ -1,5 +1,6 @@
 # Raw Opta proprietary feeds & local data artifacts (NEVER commit)
 data/raw/
+data/synthetic/
 data/warehouse/
 data/parquet/
 data/runs/
@@ -7,6 +8,7 @@ data/runs/
 *.duckdb.wal
 *.parquet
 opta_*.txt
+RUN_LOCAL.md
 
 # Python & environments
 .venv/

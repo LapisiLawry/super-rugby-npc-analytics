@@ -47,7 +47,7 @@ def _insert_jersey_rows(con: object, df_in: pd.DataFrame) -> None:
 def load_jersey_history_csv(
     csv_path: Path, db_path: Path, competition: str = "Super Rugby", year: int = 2026
 ) -> dict[str, int | str]:
-    """Load scraped match-day shirt numbers (1-23) into DuckDB `main.player_jersey_history`."""
+    """Load match-day shirt numbers (1-23) into DuckDB `main.player_jersey_history`."""
     raw = pd.read_csv(csv_path)
     df_in = pd.DataFrame({
         "competition": competition,
