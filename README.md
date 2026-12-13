@@ -4,6 +4,10 @@ An end-to-end rugby analytics and data engineering platform built over public Su
 
 Upstream match feeds are messy in practice: schemas drift from 29 to 82 fields across eras, players split across duplicate IDs and spellings, mid-season transfers create duplicate keys, Opta position labels freeze on historical positions (e.g. Damian McKenzie tagged Full Back while playing 10), physical biometrics drift across seasons, and raw records contain sentinel values and broken percentages. This repo turns those feeds into a Bronze/Silver/Gold DuckDB + dbt Core warehouse, an automated 8-Dimension Data Quality gate, ground-truth match-day jersey tracking, materialized Gold analytics marts, GitHub Actions CI, and an editorial 11-tab Streamlit app tailored for scouts, analysts, and social media editors.
 
+<p align="center">
+  <img src="docs/screenshots/02_ones_to_watch_xv_sr_prop.jpg" alt="The Silver Fern Almanac: Ones To Watch XV Pitch Map and Scout Spotlight Card" width="100%" />
+</p>
+
 ---
 
 ## Architecture
@@ -135,9 +139,58 @@ See [docs/CLOUD_DEPLOYMENT.md](docs/CLOUD_DEPLOYMENT.md) for the step-by-step fr
 
 ---
 
-## App Preview Screenshots
+## App Preview & Gallery
 
-Drop screenshots from a local Streamlit run into `docs/screenshots/` (see [docs/screenshots/README.md](docs/screenshots/README.md) for suggested captures) and link them here before sharing externally.
+<table>
+  <tr>
+    <td width="50%">
+      <strong>Scout Dossier: 10-Second Summary & Fluid Twins</strong><br />
+      <img src="docs/screenshots/01_scout_dossier_summary.jpg" alt="Scout Dossier 10-Second Summary and Twins" width="100%" />
+    </td>
+    <td width="50%">
+      <strong>Team & Franchise Hub: Identity Quadrant & Squad Snapshot</strong><br />
+      <img src="docs/screenshots/03_team_identity_quadrant.png" alt="Team and Franchise Identity Quadrant" width="100%" />
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><strong>1. Scout Dossier Walkthrough (4 views: Masthead, Dual OVR Card, Scouting Report, Comparison Radar)</strong></summary>
+<br />
+
+| 10-Second Scout Summary & Fluid Twins | Dual Sports OVR + Impact Index & Archive Records |
+| :---: | :---: |
+| ![Scout Summary](docs/screenshots/01_scout_dossier_summary.jpg) | ![Sports OVR and Archive Records](docs/screenshots/01_scout_dossier_rating_records.png) |
+
+| Full Scouting Report Ledger | Club-Coloured Radar & Twin Overlay |
+| :---: | :---: |
+| ![Scouting Report](docs/screenshots/01_scout_dossier_report.png) | ![Radar and Twins](docs/screenshots/01_scout_dossier_radar.jpg) |
+
+</details>
+
+<details>
+<summary><strong>2. Ones To Watch XV Pitch Explorer (3 views: Super Rugby Starter, NPC Phenom, U24 Diamond Prospect)</strong></summary>
+<br />
+
+| Super Rugby 2026 #1 Loosehead Prop + Lineups | NPC 2026 #1 Phenom & Statistical Freak | NPC 2026 #15 Full Back U24 Diamond Prospect |
+| :---: | :---: | :---: |
+| ![OTW XV Super Rugby](docs/screenshots/02_ones_to_watch_xv_sr_prop.jpg) | ![OTW XV NPC Phenom](docs/screenshots/02_ones_to_watch_xv_npc_phenom.jpg) | ![OTW XV NPC Diamond Prospect](docs/screenshots/02_ones_to_watch_xv_npc_fb.jpg) |
+
+</details>
+
+<details>
+<summary><strong>3. Social Card Studio: All 5 Almanac 1080x1350 PNG Templates</strong></summary>
+<br />
+
+| 1. Spotlight (The Hook) | 2. Breakout (YoY Progression) | 3. Only One (Rare Combo Outlier) |
+| :---: | :---: | :---: |
+| ![Social Card Spotlight](docs/screenshots/04_social_card_spotlight.jpg) | ![Social Card Breakout](docs/screenshots/04_social_card_breakout.jpg) | ![Social Card Only One](docs/screenshots/04_social_card_only_one.jpg) |
+
+| 4. Then vs Now (Twin / Pub Debate) | 5. Top 5 Positional Leaderboard |
+| :---: | :---: |
+| ![Social Card Then vs Now](docs/screenshots/04_social_card_then_vs_now.jpg) | ![Social Card Top 5](docs/screenshots/04_social_card_top5.jpg) |
+
+</details>
 
 ## Data Attribution & Licensing
 

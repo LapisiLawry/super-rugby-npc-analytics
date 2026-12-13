@@ -76,7 +76,12 @@ def _quadrant_chart(ts: pd.DataFrame, x_col: str, x_lbl: str, y_col: str, y_lbl:
         (ts[x_col].min() + x_span * 0.03, ts[y_col].min() - y_span * 0.08, "REBUILDING"),
     ):
         fig.add_annotation(x=tx, y=ty, text=lbl, showarrow=False, font=dict(size=10, color=MUTED))
-    fig.update_layout(height=440, margin=dict(l=10, r=15, t=20, b=15), xaxis_title=x_lbl, yaxis_title=y_lbl)
+    fig.update_layout(
+        height=460,
+        margin=dict(l=64, r=25, t=28, b=58),
+        xaxis=dict(title=dict(text=x_lbl, standoff=14), automargin=True),
+        yaxis=dict(title=dict(text=y_lbl, standoff=14), automargin=True),
+    )
     show_chart(fig)
 
 
